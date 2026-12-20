@@ -1,0 +1,110 @@
+name: Publish npm packages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.packages.outputs.matrix }}
+      has_packages: ${{ steps.packages.outputs.has_packages }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Find changed package directories
+        id: packages
+        env:
+          BEFORE: ${{ github.event.before }}
+          SHA: ${{ github.sha }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] || [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            changed_dirs=$(find . -mindepth 2 -maxdepth 2 -name package.json -not -path './node_modules/*' -printf '%h\n' | sed 's#^\./##' | sort)
+          else
+            changed_dirs=$(git diff --name-only "$BEFORE" "$SHA" | awk -F/ 'NF > 1 {print $1}' | sort -u)
+          fi
+          entries=""
+          for dir in $changed_dirs; do
+            if [ ! -f "$dir/package.json" ]; then
+              continue
+            fi
+            name=$(node -p "require('./$dir/package.json').name || ''")
+            if [ -z "$name" ]; then
+              continue
+            fi
+            entry=$(node -e 'process.stdout.write(JSON.stringify({dir:process.argv[1],package:process.argv[2]}))' "$dir" "$name")
+            if [ -n "$entries" ]; then
+              entries="$entries,"
+            fi
+            entries="$entries$entry"
+          done
+          matrix="{\"include\":[$entries]}"
+          echo "matrix=$matrix" >> "$GITHUB_OUTPUT"
+          if [ -n "$entries" ]; then
+            echo "has_packages=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "has_packages=false" >> "$GITHUB_OUTPUT"
+          fi
+          echo "Changed packages: $matrix"
+
+  publish:
+    needs: discover
+    if: needs.discover.outputs.has_packages == 'true'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJson(needs.discover.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Ensure npm supports trusted publishing
+        run: npm install -g npm@latest
+
+      # Uses the NPM_TOKEN repo secret when set; otherwise npm falls back to
+      # trusted publishing (OIDC) when configured on npmjs.com.
+      - name: Configure npm authentication
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: |
+          if [ -n "$NODE_AUTH_TOKEN" ]; then
+            echo "//registry.npmjs.org/:_authToken=${NODE_AUTH_TOKEN}" > "$HOME/.npmrc"
+          fi
+
+      - name: Test
+        working-directory: ${{ matrix.dir }}
+        run: npm test --if-present
+
+      - name: Check if version is already published
+        id: version
+        working-directory: ${{ matrix.dir }}
+        run: |
+          version=$(node -p "require('./package.json').version")
+          if npm view "${{ matrix.package }}@$version" version >/dev/null 2>&1; then
+            echo "publish=false" >> "$GITHUB_OUTPUT"
+            echo "${{ matrix.package }}@$version is already published; skipping."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Publish
+        if: steps.version.outputs.publish == 'true'
+        working-directory: ${{ matrix.dir }}
+        run: npm publish --provenance --access public
