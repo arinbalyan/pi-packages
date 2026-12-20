@@ -1,3 +1,12 @@
+import {
+	DEFAULT_FOOTER_CONFIG,
+	type FooterColorOverrides,
+	type FooterConfig,
+	type FooterLayoutPreset,
+	type FooterLineToken,
+	type FooterSegmentId,
+} from "./config.ts";
+
 export interface FooterUsageTotals {
 	input: number;
 	output: number;
@@ -190,12 +199,17 @@ export function contextColorToken(percent: number | null | undefined): string {
 	return "muted";
 }
 
-export function renderContextBar(percent: number, barWidth = 8): string {
+export function renderContextBar(
+	percent: number,
+	barWidth = 8,
+	filledChar = "━",
+	emptyChar = "─",
+): string {
 	const width = Math.max(1, Math.floor(barWidth));
 	const clamped = Math.max(0, Math.min(100, Number.isFinite(percent) ? percent : 0));
 	const filled = clamped > 0 ? Math.max(1, Math.round((clamped / 100) * width)) : 0;
 	const safeFilled = Math.min(width, filled);
-	return `${"━".repeat(safeFilled)}${"─".repeat(width - safeFilled)}`;
+	return `${filledChar.repeat(safeFilled)}${emptyChar.repeat(width - safeFilled)}`;
 }
 
 export function normalizeExtensionStatuses(
@@ -254,167 +268,223 @@ function joinPair(left: string, right: string, width: number, measure: TextMeasu
 	if (leftW + rightW + 2 <= width) {
 		return `${left}${" ".repeat(width - leftW - rightW)}${right}`;
 	}
+	// Keep the right-hand (usually critical) segment visible when possible.
+	const rightBudget = Math.min(rightW, Math.max(0, width - 4));
+	const clippedRight = measure.truncateToWidth(right, rightBudget);
+	const clippedRightW = measure.visibleWidth(clippedRight);
+	const leftBudget = Math.max(0, width - clippedRightW - 2);
+	if (leftBudget > 1) {
+		const clippedLeft = measure.truncateToWidth(left, leftBudget);
+		return `${clippedLeft}${" ".repeat(Math.max(0, width - measure.visibleWidth(clippedLeft) - clippedRightW))}${clippedRight}`;
+	}
 	return measure.truncateToWidth(`${left}  ${right}`, width);
 }
 
-function formatModelSegment(input: FooterRenderInput, theme: ThemeStyler, includeProvider: boolean): string {
-	const modelId = input.modelId?.trim() || "no-model";
-	const provider = input.provider?.trim();
-	const prefix = includeProvider && provider ? `${theme.fg("muted", `(${provider})`)} ` : "";
-	const modelText = theme.fg("accent", modelId);
-	const thinking = input.thinkingLevel?.trim();
-	if (!thinking) return `${prefix}${modelText}`;
-	const thinkingToken = thinkingTokenForLevel(thinking);
-	return `${prefix}${modelText}${theme.fg("dim", " • ")}${theme.fg(thinkingToken, thinking)}`;
+interface SegmentContext {
+	input: FooterRenderInput;
+	theme: ThemeStyler;
+	config: FooterConfig;
+	measure: TextMeasure;
 }
 
-function formatGitDiffBadge(stats: GitDiffStats | null | undefined, theme: ThemeStyler): string {
+function colorToken(config: FooterConfig, role: keyof FooterColorOverrides, fallback: string): string {
+	return config.colors[role] ?? fallback;
+}
+
+function modelText(input: FooterRenderInput, theme: ThemeStyler, config: FooterConfig): string {
+	const modelId = input.modelId?.trim() || "no-model";
+	return theme.fg(colorToken(config, "model", "accent"), modelId);
+}
+
+function providerText(input: FooterRenderInput, theme: ThemeStyler, config: FooterConfig): string {
+	const provider = input.provider?.trim();
+	if (!provider) return "";
+	return theme.fg(colorToken(config, "provider", "muted"), `(${provider})`);
+}
+
+function thinkingText(input: FooterRenderInput, theme: ThemeStyler, config: FooterConfig): string {
+	const thinking = input.thinkingLevel?.trim();
+	if (!thinking) return "";
+	const token = config.colors.thinking ?? thinkingTokenForLevel(thinking);
+	return theme.fg(token, thinking);
+}
+
+function branchText(input: FooterRenderInput, theme: ThemeStyler, config: FooterConfig): string {
+	const branch = input.gitBranch?.trim();
+	if (!branch) return "";
+	return `${theme.fg("dim", "(")}${theme.fg(colorToken(config, "branch", "success"), branch)}${theme.fg("dim", ")")}`;
+}
+
+function gitDiffText(input: FooterRenderInput, theme: ThemeStyler, config: FooterConfig): string {
+	const stats = input.gitStats;
 	if (!stats) return "";
-	if (stats.added === 0 && stats.removed === 0) return "";
 	const parts: string[] = [];
-	if (stats.added > 0) parts.push(theme.fg("toolDiffAdded", `+${stats.added}`));
-	if (stats.removed > 0) parts.push(theme.fg("toolDiffRemoved", `-${stats.removed}`));
+	if (stats.added > 0) parts.push(theme.fg(colorToken(config, "gitAdded", "toolDiffAdded"), `+${stats.added}`));
+	if (stats.removed > 0) parts.push(theme.fg(colorToken(config, "gitRemoved", "toolDiffRemoved"), `-${stats.removed}`));
 	return parts.join(" ");
 }
 
-function formatLocationLine(
-	input: FooterRenderInput,
-	theme: ThemeStyler,
-	width: number,
-	measure: TextMeasure,
-): string {
-	const displayPath = abbreviateHome(input.cwd, input.home);
-	const branch = input.gitBranch?.trim() || "";
-	const diffBadge = formatGitDiffBadge(input.gitStats, theme);
-
-	const branchSegment = branch ? ` ${theme.fg("dim", "(")}${theme.fg("success", branch)}${theme.fg("dim", ")")}` : "";
-	const diffSegment = diffBadge ? ` ${diffBadge}` : "";
-
-	const rightFull = formatModelSegment(input, theme, true);
-	const rightCompact = formatModelSegment(input, theme, false);
-
-	const leftFull = `${theme.fg("text", displayPath)}${branchSegment}${diffSegment}`;
-	if (measure.visibleWidth(leftFull) + measure.visibleWidth(rightFull) + 2 <= width) {
-		return joinPair(leftFull, rightFull, width, measure);
+function resolveContextPercent(input: FooterRenderInput): number | null {
+	if (typeof input.contextPercent === "number" && Number.isFinite(input.contextPercent)) {
+		return input.contextPercent;
 	}
-
-	const leftWithoutDiff = `${theme.fg("text", displayPath)}${branchSegment}`;
-	if (measure.visibleWidth(leftFull) + measure.visibleWidth(rightCompact) + 2 <= width) {
-		return joinPair(leftFull, rightCompact, width, measure);
+	if (
+		typeof input.contextTokens === "number" &&
+		typeof input.contextWindow === "number" &&
+		input.contextWindow > 0
+	) {
+		return (input.contextTokens / input.contextWindow) * 100;
 	}
-
-	// Shorten the leading path so branch, diff, and model stay visible together.
-	const maxRight = Math.min(measure.visibleWidth(rightFull), Math.floor(width * 0.55));
-	const rightChosen = measure.visibleWidth(rightFull) <= maxRight ? rightFull : rightCompact;
-	const rightW = measure.visibleWidth(rightChosen);
-	const availableLeft = width - rightW - 2;
-	if (availableLeft >= 12) {
-		const fixedW = measure.visibleWidth(branchSegment) + measure.visibleWidth(diffSegment);
-		const pathBudget = availableLeft - fixedW;
-		if (pathBudget >= 6) {
-			const shortPath = shortenLeadingPath(displayPath, pathBudget);
-			return joinPair(`${theme.fg("text", shortPath)}${branchSegment}${diffSegment}`, rightChosen, width, measure);
-		}
-		const pathBudgetNoDiff = availableLeft - measure.visibleWidth(branchSegment);
-		if (pathBudgetNoDiff >= 6) {
-			const shortPath = shortenLeadingPath(displayPath, pathBudgetNoDiff);
-			return joinPair(`${theme.fg("text", shortPath)}${branchSegment}`, rightChosen, width, measure);
-		}
-	}
-
-	if (measure.visibleWidth(leftFull) <= width) return leftFull;
-	if (measure.visibleWidth(leftWithoutDiff) <= width) return leftWithoutDiff;
-	return measure.truncateToWidth(leftFull, width);
+	return null;
 }
 
-function shortenLeadingPath(path: string, maxLength: number): string {
-	const chars = Array.from(path);
-	if (chars.length <= maxLength) return path;
-	if (maxLength <= 1) return "…";
-	const segments = path.split("/").filter(Boolean);
-	if (segments.length >= 2) {
-		const tail = segments[segments.length - 1];
-		const candidate = `…/${tail}`;
-		if (Array.from(candidate).length <= maxLength) return candidate;
-	}
-	return `…${chars.slice(-(maxLength - 1)).join("")}`;
+function contextColor(input: FooterRenderInput, config: FooterConfig): string {
+	return config.colors.context ?? contextColorToken(resolveContextPercent(input));
 }
 
-function formatMetricsLine(
-	input: FooterRenderInput,
-	theme: ThemeStyler,
-	width: number,
-	measure: TextMeasure,
-): string {
-	const { totals } = input;
-	const tokenParts: string[] = [];
-	tokenParts.push(theme.fg("muted", `↑${formatTokenCount(totals.input)}`));
-	tokenParts.push(theme.fg("muted", `↓${formatTokenCount(totals.output)}`));
-	if (totals.cacheRead > 0) {
-		tokenParts.push(theme.fg("dim", `R${formatTokenCount(totals.cacheRead)}`));
-	}
-	const hitRate = computeCacheHitRate(totals.input, totals.cacheRead, totals.cacheWrite);
-	if (hitRate !== null) {
-		const hitColor = hitRate >= 70 ? "success" : hitRate >= 35 ? "muted" : "warning";
-		tokenParts.push(theme.fg(hitColor, `CH${hitRate.toFixed(1)}%`));
-	}
-	const showCost = totals.cost > 0 || (totals.input === 0 && totals.output === 0);
-	if (showCost) {
-		tokenParts.push(theme.fg("text", formatCost(totals.cost)));
-	}
-
-	const leftFull = tokenParts.join(" ");
-
-	const pct =
-		typeof input.contextPercent === "number" && Number.isFinite(input.contextPercent)
-			? input.contextPercent
-			: typeof input.contextTokens === "number" &&
-				  typeof input.contextWindow === "number" &&
-				  input.contextWindow > 0
-				? (input.contextTokens / input.contextWindow) * 100
-				: null;
-	const ctxColor = contextColorToken(pct);
-	const modeLabel = input.autoCompactEnabled ? theme.fg("dim", "(auto)") : theme.fg("dim", "(manual)");
-
-	let rightWithBar = "";
-	let rightCompact = "";
-	if (typeof input.contextWindow === "number" && input.contextWindow > 0) {
-		const windowText = formatTokenCount(input.contextWindow);
-		const pctText = pct !== null ? `${pct.toFixed(1)}%` : "?%";
-		const bar = pct !== null ? `${theme.fg(ctxColor, renderContextBar(pct, 8))} ` : "";
-		rightWithBar = `${bar}${theme.fg(ctxColor, `${pctText}/${windowText}`)} ${modeLabel}`;
-		rightCompact = `${theme.fg(ctxColor, `${pctText}/${windowText}`)} ${modeLabel}`;
-	} else {
-		rightCompact = modeLabel;
-		rightWithBar = modeLabel;
-	}
-
-	if (measure.visibleWidth(leftFull) + measure.visibleWidth(rightWithBar) + 2 <= width) {
-		return joinPair(leftFull, rightWithBar, width, measure);
-	}
-	if (measure.visibleWidth(leftFull) + measure.visibleWidth(rightCompact) + 2 <= width) {
-		return joinPair(leftFull, rightCompact, width, measure);
-	}
-
-	// Medium-narrow fallback: drop cache hit rate and cache read before tokens/cost/context.
-	const minimalParts = [
-		theme.fg("muted", `↑${formatTokenCount(totals.input)}`),
-		theme.fg("muted", `↓${formatTokenCount(totals.output)}`),
-	];
-	if (showCost) minimalParts.push(theme.fg("text", formatCost(totals.cost)));
-	const leftMinimal = minimalParts.join(" ");
-	if (measure.visibleWidth(leftMinimal) + measure.visibleWidth(rightCompact) + 2 <= width) {
-		return joinPair(leftMinimal, rightCompact, width, measure);
-	}
-
-	// Very narrow terminal: prioritize cost (when shown) and context usage.
-	if (showCost) {
-		const costOnly = theme.fg("text", formatCost(totals.cost));
-		if (measure.visibleWidth(costOnly) + measure.visibleWidth(rightCompact) + 2 <= width) {
-			return joinPair(costOnly, rightCompact, width, measure);
+function formatSegment(id: FooterSegmentId, ctx: SegmentContext): string {
+	const { input, theme, config, measure } = ctx;
+	switch (id) {
+		case "cwd": {
+			const displayPath = abbreviateHome(input.cwd, input.home);
+			return theme.fg(colorToken(config, "cwd", "text"), displayPath);
 		}
+		case "branch":
+			return branchText(input, theme, config);
+		case "gitDiff":
+			return gitDiffText(input, theme, config);
+		case "provider":
+			return providerText(input, theme, config);
+		case "model":
+			return modelText(input, theme, config);
+		case "thinking":
+			return thinkingText(input, theme, config);
+		case "tokens":
+			return `${theme.fg(colorToken(config, "tokens", "muted"), `↑${formatTokenCount(input.totals.input)}`)} ${theme.fg(colorToken(config, "tokens", "muted"), `↓${formatTokenCount(input.totals.output)}`)}`;
+		case "cacheRead":
+			return input.totals.cacheRead > 0
+				? theme.fg(colorToken(config, "cacheRead", "dim"), `R${formatTokenCount(input.totals.cacheRead)}`)
+				: "";
+		case "cacheHit": {
+			const rate = computeCacheHitRate(input.totals.input, input.totals.cacheRead, input.totals.cacheWrite);
+			if (rate === null) return "";
+			const fallback = rate >= 70 ? "success" : rate >= 35 ? "muted" : "warning";
+			return theme.fg(colorToken(config, "cacheHit", fallback), `CH${rate.toFixed(1)}%`);
+		}
+		case "cost": {
+			const showCost = input.totals.cost > 0 || (input.totals.input === 0 && input.totals.output === 0);
+			return showCost ? theme.fg(colorToken(config, "cost", "text"), formatCost(input.totals.cost)) : "";
+		}
+		case "contextBar": {
+			const pct = resolveContextPercent(input);
+			if (pct === null || typeof input.contextWindow !== "number" || input.contextWindow <= 0) return "";
+			const bar = renderContextBar(
+				pct,
+				config.contextBar.width,
+				config.contextBar.filled,
+				config.contextBar.empty,
+			);
+			return theme.fg(contextColor(input, config), bar);
+		}
+		case "context": {
+			if (typeof input.contextWindow !== "number" || input.contextWindow <= 0) return "";
+			const pct = resolveContextPercent(input);
+			const pctText = pct !== null ? `${pct.toFixed(1)}%` : "?%";
+			return theme.fg(contextColor(input, config), `${pctText}/${formatTokenCount(input.contextWindow)}`);
+		}
+		case "autoCompact":
+			return theme.fg(
+				colorToken(config, "autoCompact", "dim"),
+				input.autoCompactEnabled ? config.autoCompactLabel : config.manualCompactLabel,
+			);
+		case "statuses":
+			return "";
+		default:
+			return "";
 	}
-	return measure.truncateToWidth(`${leftMinimal} ${rightCompact}`, width);
+}
+
+const LAYOUT_PRESETS: Record<FooterLayoutPreset, FooterLineToken[][]> = {
+	full: [
+		["cwd", "branch", "gitDiff", "spacer", "provider", "model", "thinking"],
+		["tokens", "cacheRead", "cacheHit", "cost", "spacer", "contextBar", "context", "autoCompact"],
+		["statuses"],
+	],
+	compact: [
+		["cwd", "branch", "spacer", "model", "thinking"],
+		["tokens", "cost", "spacer", "contextBar", "context", "autoCompact"],
+		["statuses"],
+	],
+	minimal: [
+		["cwd", "spacer", "model"],
+		["cost", "context"],
+		["statuses"],
+	],
+};
+
+export function footerLinesForLayout(config: FooterConfig): FooterLineToken[][] {
+	if (config.lines && config.lines.length > 0) return config.lines;
+	return LAYOUT_PRESETS[config.layout] ?? LAYOUT_PRESETS.full;
+}
+
+function separatorFor(ctx: SegmentContext): string {
+	const sep = ctx.config.separator;
+	if (!sep) return "";
+	const token = ctx.config.colors.separator;
+	return token ? ctx.theme.fg(token, sep) : sep;
+}
+
+function statusSeparatorFor(theme: ThemeStyler, config: FooterConfig): string {
+	const sep = config.statusSeparator;
+	if (!sep) return "  ";
+	return theme.fg(config.colors.separator ?? "dim", sep);
+}
+
+function renderFooterLine(
+	tokens: FooterLineToken[],
+	ctx: SegmentContext,
+	width: number,
+): string {
+	const { config, measure } = ctx;
+	const kept: Array<FooterSegmentId | "spacer"> = [];
+	for (const token of tokens) {
+		if (token === "spacer") {
+			if (!kept.includes("spacer")) kept.push("spacer");
+			continue;
+		}
+		if (config.show[token]) kept.push(token);
+	}
+
+	const renderToken = (token: FooterSegmentId): string => formatSegment(token, ctx);
+	// Keep the familiar "model • thinking" grouping: only add the dot when a
+	// model segment was actually rendered earlier on the same line.
+	const renderSequence = (tokens: Array<FooterSegmentId | "spacer">): string => {
+		const parts: string[] = [];
+		let sawModel = false;
+		for (const token of tokens) {
+			if (token === "spacer") continue;
+			const text = renderToken(token);
+			if (token === "model") sawModel = true;
+			if (!text) continue;
+			if (token === "thinking" && sawModel) {
+				parts.push(`${ctx.theme.fg("dim", "•")} ${text}`);
+			} else {
+				parts.push(text);
+			}
+		}
+		return parts.join(separator);
+	};
+	const spacerIndex = kept.indexOf("spacer");
+	const separator = separatorFor(ctx);
+
+	if (spacerIndex >= 0) {
+		const left = renderSequence(kept.slice(0, spacerIndex));
+		const right = renderSequence(kept.slice(spacerIndex + 1));
+		return joinPair(left, right, width, measure);
+	}
+
+	const joined = renderSequence(kept);
+	return measure.truncateToWidth(joined, width);
 }
 
 export function layoutFooter(
@@ -422,21 +492,26 @@ export function layoutFooter(
 	theme: ThemeStyler,
 	width: number,
 	measure: TextMeasure = DEFAULT_MEASURE,
+	config: FooterConfig = DEFAULT_FOOTER_CONFIG,
 ): string[] {
 	const safeWidth = Math.max(1, Math.floor(width));
-	const lines: string[] = [
-		formatLocationLine(input, theme, safeWidth, measure),
-		formatMetricsLine(input, theme, safeWidth, measure),
-	];
+	const ctx: SegmentContext = { input, theme, config, measure };
+	const lines: string[] = [];
+	const layoutLines = footerLinesForLayout(config);
+
+	let statusesRequested = false;
+	for (const tokens of layoutLines) {
+		if (tokens.includes("statuses")) statusesRequested = true;
+		lines.push(renderFooterLine(tokens, ctx, safeWidth));
+	}
 
 	const normalizedStatuses = input.statuses.filter(
 		(s) => typeof s.text === "string" && s.text.replace(ANSI_PATTERN, "").trim().length > 0,
 	);
-	if (normalizedStatuses.length > 0) {
-		const separator = theme.fg("dim", "  │  ");
-		const statusLines = wrapStatusItems(normalizedStatuses, safeWidth, separator, measure);
-		lines.push(...statusLines);
+	if (statusesRequested && config.show.statuses && normalizedStatuses.length > 0) {
+		const separator = statusSeparatorFor(theme, config);
+		lines.push(...wrapStatusItems(normalizedStatuses, safeWidth, separator, measure));
 	}
 
-	return lines.map((line) => measure.truncateToWidth(line, safeWidth));
+	return lines.filter((line) => line.length > 0).map((line) => measure.truncateToWidth(line, safeWidth));
 }

@@ -1,18 +1,11 @@
 import { homedir } from "node:os";
-import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
-import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import {
-	diffFromEdits,
-	diffFromWriteContent,
-	extractEditBlocks,
-	formatDiffStats,
-	parseDiff,
-	renderDiffLines,
-	shortenDisplayPath,
-	utf8ByteLength,
-	type DiffLine,
-	type DiffThemeStyler,
-} from "../src/diff.ts";
+	getAgentDir,
+	type ExtensionAPI,
+	type ExtensionContext,
+} from "@earendil-works/pi-coding-agent";
+import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
+import { loadConfig, type PiGoodThemesConfig } from "../src/config.ts";
 import {
 	extractSessionTotals,
 	layoutFooter,
@@ -21,230 +14,40 @@ import {
 	type GitDiffStats,
 	type TextMeasure,
 } from "../src/footer.ts";
+import { syncTheme } from "../src/appearance.ts";
+import { registerEditorChrome } from "../src/editor-chrome.ts";
+import { registerUserMessageStyling } from "../src/user-message.ts";
+import {
+	renderBashCall,
+	renderBashResult,
+	renderEditCall,
+	renderEditResult,
+	renderFindCall,
+	renderFindResult,
+	renderGrepCall,
+	renderGrepResult,
+	renderLsCall,
+	renderLsResult,
+	renderReadCall,
+	renderReadResult,
+	renderWriteCall,
+	renderWriteResult,
+	type LooseRenderContext,
+	type LooseRenderOptions,
+	type LooseToolResult,
+	type ToolRenderTheme,
+} from "../src/tool-renderers.ts";
 
 const TUI_MEASURE: TextMeasure = {
 	visibleWidth,
 	truncateToWidth,
 };
 
-const DIFF_COLLAPSED_MAX_LINES = 16;
-const DIFF_EXPANDED_MAX_LINES = 200;
 const GIT_DIFF_TIMEOUT_MS = 3000;
 const FILE_MUTATING_TOOLS = new Set(["edit", "write", "bash", "powershell"]);
 
-interface LooseToolContentBlock {
-	type?: unknown;
-	text?: unknown;
-}
-
-interface LooseToolResult {
-	content?: LooseToolContentBlock[];
-	details?: {
-		diff?: unknown;
-		firstChangedLine?: unknown;
-	};
-	isError?: unknown;
-}
-
-interface LooseRenderOptions {
-	expanded?: boolean;
-	isPartial?: boolean;
-	isError?: boolean;
-}
-
-interface LooseRenderContext {
-	args?: unknown;
-	cwd?: string;
-	isError?: boolean;
-	expanded?: boolean;
-	isPartial?: boolean;
-	keyHint?: (keybinding: string, description: string) => string;
-}
-
-interface LooseTheme extends DiffThemeStyler {
-	fg(token: string, text: string): string;
-	bg(token: string, text: string): string;
-	bold(text: string): string;
-}
-
-function createLineComponent(renderLines: (width: number) => string[]) {
-	return {
-		render(width: number): string[] {
-			const safeWidth = Math.max(1, Math.floor(width));
-			return renderLines(safeWidth).map((line) => truncateToWidth(line, safeWidth));
-		},
-		invalidate() {},
-	};
-}
-
-function extractTextFromResult(result: LooseToolResult | undefined): string {
-	if (!result || !Array.isArray(result.content)) return "";
-	const parts: string[] = [];
-	for (const block of result.content) {
-		if (block && block.type === "text" && typeof block.text === "string" && block.text.length > 0) {
-			parts.push(block.text);
-		}
-	}
-	return parts.join("\n").trim();
-}
-
-function formatByteSize(bytes: number): string {
-	if (bytes < 1024) return `${bytes} B`;
-	if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-	return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function expandHintText(context: LooseRenderContext | undefined): string {
-	if (typeof context?.keyHint === "function") {
-		const hint = context.keyHint("app.tools.expand", "to expand");
-		if (hint) return hint;
-	}
-	return "ctrl+o to expand";
-}
-
-function renderEditCall(args: unknown, theme: LooseTheme, context: LooseRenderContext | undefined) {
-	const input = (args ?? {}) as { path?: unknown; edits?: unknown; oldText?: unknown; newText?: unknown };
-	const rawPath = typeof input.path === "string" ? input.path : "";
-	const displayPath = shortenDisplayPath(rawPath, context?.cwd, homedir());
-	const editCount = Array.isArray(input.edits)
-		? input.edits.length
-		: typeof input.oldText === "string" || typeof input.newText === "string"
-			? 1
-			: 0;
-
-	return createLineComponent(() => {
-		const label = theme.fg("toolTitle", theme.bold("edit"));
-		const pathText = theme.fg("accent", displayPath);
-		const meta = editCount > 1 ? theme.fg("dim", ` (${editCount} edits)`) : "";
-		return [`${label} ${pathText}${meta}`];
-	});
-}
-
-function renderEditResult(
-	result: LooseToolResult,
-	options: LooseRenderOptions,
-	theme: LooseTheme,
-	context: LooseRenderContext | undefined,
-) {
-	const isPartial = Boolean(options?.isPartial ?? context?.isPartial);
-	const expanded = Boolean(options?.expanded ?? context?.expanded);
-	const isError = Boolean(options?.isError ?? context?.isError ?? result?.isError);
-
-	return createLineComponent((width) => {
-		if (isPartial) {
-			return [theme.fg("warning", "editing…")];
-		}
-
-		if (isError) {
-			const errorText = extractTextFromResult(result) || "edit failed";
-			const rawLines = errorText.split(/\r?\n/);
-			const limit = expanded ? rawLines.length : Math.min(rawLines.length, 4);
-			const out = [
-				`${theme.fg("error", theme.bold("error"))} ${theme.fg("error", rawLines[0] ?? "edit failed")}`,
-				...rawLines.slice(1, limit).map((line) => theme.fg("muted", `  ${line}`)),
-			];
-			if (rawLines.length > limit) {
-				out.push(theme.fg("dim", `  … ${rawLines.length - limit} more lines (${expandHintText(context)})`));
-			}
-			return out;
-		}
-
-		const details = result?.details;
-		let diffLines: DiffLine[] = [];
-		if (typeof details?.diff === "string" && details.diff.trim().length > 0) {
-			diffLines = parseDiff(details.diff);
-		} else {
-			diffLines = diffFromEdits(extractEditBlocks(context?.args));
-		}
-
-		if (diffLines.length === 0) {
-			const fallback = extractTextFromResult(result) || "applied";
-			return [theme.fg("success", fallback.split(/\r?\n/)[0])];
-		}
-
-		const maxLines = expanded ? DIFF_EXPANDED_MAX_LINES : DIFF_COLLAPSED_MAX_LINES;
-		const rendered = renderDiffLines(diffLines, theme, width, { maxLines }, TUI_MEASURE);
-		const firstLine = typeof details?.firstChangedLine === "number" ? details.firstChangedLine : undefined;
-
-		const headerParts = [formatDiffStats(rendered.stats, theme)];
-		if (firstLine !== undefined) {
-			headerParts.push(theme.fg("dim", `L${firstLine}`));
-		}
-
-		const out = [headerParts.join("  "), ...rendered.lines];
-		if (rendered.hiddenCount > 0) {
-			const suffix = expanded ? " (truncated)" : ` (${expandHintText(context)})`;
-			out.push(theme.fg("dim", `… ${rendered.hiddenCount} more diff lines${suffix}`));
-		}
-		return out;
-	});
-}
-
-function renderWriteCall(args: unknown, theme: LooseTheme, context: LooseRenderContext | undefined) {
-	const input = (args ?? {}) as { path?: unknown; content?: unknown };
-	const rawPath = typeof input.path === "string" ? input.path : "";
-	const displayPath = shortenDisplayPath(rawPath, context?.cwd, homedir());
-	const content = typeof input.content === "string" ? input.content : "";
-	const bytes = content ? utf8ByteLength(content) : 0;
-
-	return createLineComponent(() => {
-		const label = theme.fg("toolTitle", theme.bold("write"));
-		const pathText = theme.fg("accent", displayPath);
-		const sizeMeta = bytes > 0 ? theme.fg("dim", ` (${formatByteSize(bytes)})`) : "";
-		return [`${label} ${pathText}${sizeMeta}`];
-	});
-}
-
-function renderWriteResult(
-	result: LooseToolResult,
-	options: LooseRenderOptions,
-	theme: LooseTheme,
-	context: LooseRenderContext | undefined,
-) {
-	const isPartial = Boolean(options?.isPartial ?? context?.isPartial);
-	const expanded = Boolean(options?.expanded ?? context?.expanded);
-	const isError = Boolean(options?.isError ?? context?.isError ?? result?.isError);
-
-	return createLineComponent((width) => {
-		if (isPartial) {
-			return [theme.fg("warning", "writing…")];
-		}
-
-		if (isError) {
-			const errorText = extractTextFromResult(result) || "write failed";
-			const rawLines = errorText.split(/\r?\n/);
-			const limit = expanded ? rawLines.length : Math.min(rawLines.length, 4);
-			const out = [
-				`${theme.fg("error", theme.bold("error"))} ${theme.fg("error", rawLines[0] ?? "write failed")}`,
-				...rawLines.slice(1, limit).map((line) => theme.fg("muted", `  ${line}`)),
-			];
-			if (rawLines.length > limit) {
-				out.push(theme.fg("dim", `  … ${rawLines.length - limit} more lines (${expandHintText(context)})`));
-			}
-			return out;
-		}
-
-		const args = (context?.args ?? {}) as { content?: unknown };
-		const content = typeof args.content === "string" ? args.content : "";
-		const diffLines = content ? diffFromWriteContent(content) : [];
-		const resultText = extractTextFromResult(result);
-
-		if (diffLines.length === 0) {
-			return [theme.fg("success", resultText.split(/\r?\n/)[0] || "written")];
-		}
-
-		const maxLines = expanded ? DIFF_EXPANDED_MAX_LINES : DIFF_COLLAPSED_MAX_LINES;
-		const rendered = renderDiffLines(diffLines, theme, width, { maxLines }, TUI_MEASURE);
-		const headerParts = [formatDiffStats(rendered.stats, theme)];
-		headerParts.push(theme.fg("dim", formatByteSize(utf8ByteLength(content))));
-
-		const out = [headerParts.join("  "), ...rendered.lines];
-		if (rendered.hiddenCount > 0) {
-			const suffix = expanded ? " (truncated)" : ` (${expandHintText(context)})`;
-			out.push(theme.fg("dim", `… ${rendered.hiddenCount} more lines${suffix}`));
-		}
-		return out;
-	});
+function readConfig(): PiGoodThemesConfig {
+	return loadConfig({ agentDir: getAgentDir() });
 }
 
 export default function piGoodThemes(pi: ExtensionAPI): void {
@@ -255,11 +58,16 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 	let gitRefreshInFlight = false;
 	let gitRefreshPending = false;
 	let lastRefreshCtx: ExtensionContext | null = null;
+	let config = readConfig();
 
 	const home = homedir();
 
 	function requestFooterRender(): void {
 		if (!disposed) activeTui?.requestRender();
+	}
+
+	function reloadConfig(): void {
+		config = readConfig();
 	}
 
 	async function runGitNumstat(cwd: string, args: string[]): Promise<GitDiffStats | null> {
@@ -285,7 +93,7 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 		try {
 			let nextStats = await runGitNumstat(cwd, ["diff", "--numstat", "HEAD"]);
 			if (nextStats === null) {
-				// Handle unborn repositories (no HEAD commit yet) without crashing in non-git dirs.
+				// Unborn repositories (no HEAD commit) and non-git dirs.
 				const unstaged = await runGitNumstat(cwd, ["diff", "--numstat"]);
 				const staged = await runGitNumstat(cwd, ["diff", "--cached", "--numstat"]);
 				if (unstaged !== null || staged !== null) {
@@ -332,6 +140,8 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 				},
 				invalidate() {},
 				render(width: number): string[] {
+					if (!config.footer.enabled) return [];
+
 					const totals = extractSessionTotals(ctx.sessionManager.getBranch());
 					const contextUsage = ctx.getContextUsage();
 					const contextWindow = contextUsage?.contextWindow ?? ctx.model?.contextWindow ?? null;
@@ -368,6 +178,7 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 						theme,
 						width,
 						TUI_MEASURE,
+						config.footer,
 					);
 				},
 			};
@@ -376,41 +187,89 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 		void refreshGitStats(ctx);
 	}
 
-	// Amp-style theme-aware diff rendering for built-in edit & write tools.
-	// Preserves all existing tool execution and any unoverridden renderer slots.
+	// Tool rendering: register real render hooks for every built-in tool while
+	// preserving each tool's schema, execution, and metadata.
 	pi.registerToolRenderer((toolName, next) => {
-		if (toolName !== "edit" && toolName !== "write") return next();
+		if (!config.tools.enabled) return next();
 		const base = next();
 
-		if (toolName === "edit") {
-			return {
-				...base,
-				renderCall: (args: unknown, theme: LooseTheme, context?: LooseRenderContext) =>
-					renderEditCall(args, theme, context),
-				renderResult: (
-					result: LooseToolResult,
-					options: LooseRenderOptions,
-					theme: LooseTheme,
-					context?: LooseRenderContext,
-				) => renderEditResult(result, options, theme, context),
-			};
+		switch (toolName) {
+			case "read":
+				return {
+					...base,
+					renderCall: (args: unknown, t: ToolRenderTheme) => renderReadCall(args, t),
+					renderResult: (result: LooseToolResult, options: LooseRenderOptions, t: ToolRenderTheme, context?: LooseRenderContext) =>
+						renderReadResult(result, options, t, context, config.tools),
+				};
+			case "grep":
+				return {
+					...base,
+					renderCall: (args: unknown, t: ToolRenderTheme) => renderGrepCall(args, t),
+					renderResult: (result: LooseToolResult, options: LooseRenderOptions, t: ToolRenderTheme, context?: LooseRenderContext) =>
+						renderGrepResult(result, options, t, context, config.tools),
+				};
+			case "find":
+				return {
+					...base,
+					renderCall: (args: unknown, t: ToolRenderTheme) => renderFindCall(args, t),
+					renderResult: (result: LooseToolResult, options: LooseRenderOptions, t: ToolRenderTheme, context?: LooseRenderContext) =>
+						renderFindResult(result, options, t, context, config.tools),
+				};
+			case "ls":
+				return {
+					...base,
+					renderCall: (args: unknown, t: ToolRenderTheme) => renderLsCall(args, t),
+					renderResult: (result: LooseToolResult, options: LooseRenderOptions, t: ToolRenderTheme, context?: LooseRenderContext) =>
+						renderLsResult(result, options, t, context, config.tools),
+				};
+			case "bash":
+				return {
+					...base,
+					renderCall: (args: unknown, t: ToolRenderTheme, context: LooseRenderContext) =>
+						renderBashCall(args, t, context),
+					renderResult: (result: LooseToolResult, options: LooseRenderOptions, t: ToolRenderTheme, context: LooseRenderContext) =>
+						renderBashResult(result, options, t, context, config.tools),
+				};
+			case "edit":
+				return {
+					...base,
+					renderCall: (args: unknown, t: ToolRenderTheme, context?: LooseRenderContext) =>
+						renderEditCall(args, t, context),
+					renderResult: (result: LooseToolResult, options: LooseRenderOptions, t: ToolRenderTheme, context?: LooseRenderContext) =>
+						renderEditResult(result, options, t, context, config, TUI_MEASURE),
+				};
+			case "write":
+				return {
+					...base,
+					renderCall: (args: unknown, t: ToolRenderTheme, context?: LooseRenderContext) =>
+						renderWriteCall(args, t, context),
+					renderResult: (result: LooseToolResult, options: LooseRenderOptions, t: ToolRenderTheme, context?: LooseRenderContext) =>
+						renderWriteResult(result, options, t, context, config, TUI_MEASURE),
+				};
+			default:
+				return base;
 		}
-
-		return {
-			...base,
-			renderCall: (args: unknown, theme: LooseTheme, context?: LooseRenderContext) =>
-				renderWriteCall(args, theme, context),
-			renderResult: (
-				result: LooseToolResult,
-				options: LooseRenderOptions,
-				theme: LooseTheme,
-				context?: LooseRenderContext,
-			) => renderWriteResult(result, options, theme, context),
-		};
 	});
 
+	registerEditorChrome(pi, config.editor, { requestFooterRender });
+	registerUserMessageStyling(pi, config.userMessage);
+
 	pi.on("session_start", async (_event, ctx) => {
+		reloadConfig();
 		attachFooter(ctx);
+		syncTheme(ctx, {
+			enabled: config.appearance.enabled,
+			darkTheme: config.appearance.darkTheme,
+			lightTheme: config.appearance.lightTheme,
+		});
+	});
+
+	pi.on("before_agent_start", async (_event, ctx) => {
+		syncTheme(ctx, {
+			enabled: config.appearance.enabled,
+			darkTheme: config.appearance.darkTheme,
+			lightTheme: config.appearance.lightTheme,
+		});
 	});
 
 	pi.on("session_shutdown", async () => {

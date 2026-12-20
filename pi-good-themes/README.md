@@ -1,13 +1,15 @@
 # pi-good-themes
 
-Curated dark and light themes for the [pi coding agent](https://pi.dev), paired with a responsive custom footer and amp-style unified diff renderers for built-in `edit` and `write` tool calls.
+Curated dark and light themes for the [pi coding agent](https://pi.dev), plus a full UI suite: automatic appearance switching, rounded editor chrome, a command palette, compact tool rendering, a configurable footer, and pristine inline diffs for `edit`/`write`.
 
 ## Themes
 
-All themes live in `themes/` and appear automatically in pi's built-in `/settings` > **Theme** selector (no extra slash command is added).
+All themes live in `themes/` and appear automatically in pi's `/settings` > **Theme** selector.
 
 | Theme | Appearance | Style |
 |---|---|---|
+| `good-dark` | dark | Terminal-native dark palette with green accent (auto-switch target) |
+| `good-light` | light | Terminal-native light palette with green accent (auto-switch target) |
 | `midnight-slate` | dark | Deep slate with iris accent, glacier blue, seafoam green, and coral red |
 | `tokyo-dusk` | dark | Indigo twilight with lavender accent, sky blue, mint teal, and peach yellow |
 | `ember-noir` | dark | Warm obsidian with amber accent, copper warning, sage green, and terracotta red |
@@ -23,7 +25,7 @@ From GitHub (single-package branch of the monorepo):
 pi install git:github.com/arinbalyan/pi-packages@pkg-pi-good-themes
 ```
 
-Or from a local checkout:
+From a local checkout:
 
 ```sh
 pi install ./pi-good-themes
@@ -37,52 +39,143 @@ pi -e ./pi-good-themes
 
 ## Choose a theme
 
-Open `/settings` and select **Theme**, or pass `--use-theme` for one invocation:
+Open `/settings` and select **Theme**, or pass `--use-theme`:
 
 ```sh
 pi --use-theme midnight-slate
 pi --use-theme daylight-paper/midnight-slate
 ```
 
-Automatic light/dark switching uses pi's built-in `light/dark` setting format in `~/.pi/agent/settings.json`:
+### Automatic appearance switching
 
-```json
-{
-	"theme": "daylight-paper/midnight-slate"
-}
+The extension manages only `good-dark` and `good-light`. When one of them is active, it switches between them to follow the device appearance (macOS system setting first, OSC 11 terminal background as a fallback). It never overrides a theme you picked explicitly.
+
+Force the appearance for one run:
+
+```sh
+PI_GOOD_THEMES_APPEARANCE=dark pi
+PI_GOOD_THEMES_APPEARANCE=light pi
 ```
 
 ## What the extension renders
 
-### Responsive footer (`ctx.ui.setFooter`)
+### Editor chrome
 
-- **Line 1:** home-abbreviated project path (`~`), current git branch, live working-tree git diff stats (`+N -M` from `git diff --numstat`, hidden cleanly outside git repos or when clean), and right-aligned `(provider) model • thinking` colored with the active theme's `thinkingOff`–`thinkingMax` tokens.
-- **Line 2:** input tokens (`↑`), output tokens (`↓`), cache read (`R`), cache hit rate (`CH%`), dollar spend (`$`), a mini context usage bar, used/total context (`7.1%/1.0M`), and compaction mode (`(auto)` / `(manual)`).
-- **Line 3+ (when active):** all extension statuses from `footerData.getExtensionStatuses()` rendered dynamically in the exact order pi provides (no hardcoded extension names or filtering), preserving ANSI colors and emoji verbatim and wrapping cleanly on narrow terminals instead of silently dropping statuses.
+A rounded editor border with the session cost top-left, `model · thinking · context%` top-right, and the live working status plus `cwd (branch)` on the bottom border. The working status moves through Waiting, Thinking, Streaming, and Using tools as the agent runs. Typing `/` at the start of an empty prompt opens the command palette.
 
-Token totals sum assistant messages, nested tool-result usage, and session `usage` entries on the active branch. Context usage comes directly from `ctx.getContextUsage()`.
+### Configurable footer
 
-### Amp-style tool diffs (`pi.registerToolRenderer`)
+The footer stays enabled by default and is fully configurable (see below). Three-line default layout:
 
-Overrides rendering only for the built-in `edit` and `write` tools while leaving tool execution, schemas, prompts, and unoverridden slots intact:
+- **Line 1:** home-abbreviated project path, git branch, live working-tree diff stats, and right-aligned `(provider) model • thinking`.
+- **Line 2:** input/output tokens (`↑`/`↓`), cache read (`R`), cache hit rate (`CH%`), cost (`$`), a context bar, used/total context, and the compaction mode.
+- **Line 3+:** every extension status from `footerData.getExtensionStatuses()`, rendered dynamically in pi's order and wrapped at narrow widths.
 
-- `edit` shows the shortened file path, edit count, summary stats (`+N -M`) with starting line hint, aligned line-number gutters, `+/-` markers, and subtle edge-to-edge `toolSuccessBg`/`toolErrorBg` row tinting across every theme. Supports both standard unified diffs and pi's numbered edit diff format, with fallback to `args.edits` / legacy `oldText`+`newText`.
-- `write` shows the shortened file path, UTF-8 byte size, and numbered `+` lines from `args.content`.
-- Handles partial streaming states, errors, empty/non-diff results, and collapsed (`16` lines) vs expanded (`200` lines) views using `context.keyHint("app.tools.expand", "to expand")`.
+### Tool rendering
 
-## Skill
+Compact, self-authored renderers for the built-in `read`, `grep`, `find`, `ls`, `bash`, `edit`, and `write` tools (MCP tools keep pi's defaults):
 
-Includes a `pi-good-themes` skill under `skills/pi-good-themes/SKILL.md` for choosing, pairing, customizing, and validating themes through `/settings` > Theme.
+- Headers such as `read path:1-15`, `grep /pattern/ in dir`, `$ command`, `edit path (2 edits)`, `write path (1.2KB)`.
+- Collapsed output previews (8 lines by default, 10 for bash) with a `… (N more lines, ctrl+o to expand)` hint, and per-tool truncation notices that match pi's wording.
+- A live braille spinner and elapsed time for running bash commands.
+- `edit`/`write` route through the inline diff engine described below.
+
+### Pristine inline diffs
+
+`edit` and `write` results render as full-width tinted rows with aligned line numbers, a gutter, and a sign. Consecutive removed and added lines are paired by similarity and word-level changes are emphasised inside the row, so `-const total = price * quantity;` next to `+const total = price * count;` highlights only `quantity`/`count`.
+
+### User messages
+
+User messages render as compact left-bar rows with a blank leading line, and the bar color follows the current thinking level.
+
+## Configuration
+
+Settings live in `<agent-dir>/pi-good-themes.json`, where `<agent-dir>` is pi's agent directory (`~/.pi/agent` by default, or `$PI_CODING_AGENT_DIR`). A missing file means defaults. Malformed JSON, wrong types, and unknown keys never crash pi: each field falls back to its default and numbers are clamped.
+
+Complete example:
+
+```json
+{
+	"appearance": { "enabled": true, "darkTheme": "good-dark", "lightTheme": "good-light" },
+	"editor": { "enabled": true, "hideBuiltInWorking": true, "commandPalette": true, "minBodyLines": 2 },
+	"userMessage": { "enabled": true, "thinkingColorSync": true },
+	"tools": { "enabled": true, "previewLines": 8, "bashPreviewLines": 10, "expandedPreviewMaxLines": 4000 },
+	"footer": {
+		"enabled": true,
+		"layout": "full",
+		"separator": " ",
+		"statusSeparator": "  │  ",
+		"contextBar": { "width": 8, "filled": "━", "empty": "─" },
+		"autoCompactLabel": "(auto)",
+		"manualCompactLabel": "(manual)",
+		"show": { "cwd": true, "branch": true, "gitDiff": true, "provider": true, "model": true, "thinking": true, "tokens": true, "cacheRead": true, "cacheHit": true, "cost": true, "contextBar": true, "context": true, "autoCompact": true, "statuses": true },
+		"colors": { "cwd": "text", "branch": "success", "model": "accent", "separator": "dim" }
+	},
+	"diff": {
+		"maxLines": 16,
+		"expandedMaxLines": 200,
+		"tabWidth": 2,
+		"inlineChanges": true,
+		"pairChanges": true,
+		"lineNumbers": true,
+		"rowBackgrounds": true,
+		"gutter": "pipe",
+		"fullWidthBackground": true,
+		"showStats": true,
+		"colors": { "inlineEmphasis": "bold" }
+	}
+}
+```
+
+### Options
+
+| Section | Key | Default | Notes |
+|---|---|---|---|
+| `appearance` | `enabled` | `true` | Auto-switch between the two managed themes |
+| | `darkTheme` / `lightTheme` | `good-dark` / `good-light` | Theme names to switch between |
+| `editor` | `enabled` | `true` | Rounded editor chrome and palette |
+| | `hideBuiltInWorking` | `true` | Hide pi's built-in working row |
+| | `commandPalette` | `true` | Open the palette on `/` |
+| | `minBodyLines` | `2` | Minimum editor body height (1-10) |
+| `userMessage` | `enabled` | `true` | Compact user message styling |
+| | `thinkingColorSync` | `true` | Bar color follows the thinking level |
+| `tools` | `enabled` | `true` | Custom rendering for built-in tools |
+| | `previewLines` | `8` | Collapsed preview lines |
+| | `bashPreviewLines` | `10` | Collapsed bash preview lines |
+| | `expandedPreviewMaxLines` | `4000` | Expanded cap, `0` shows all |
+| `footer` | `enabled` | `true` | Hide the whole footer with `false` |
+| | `layout` | `full` | `full`, `compact`, or `minimal` |
+| | `lines` | preset | Explicit lines, each an array of segment ids |
+| | `show` | all true | Per-segment toggles |
+| | `separator` / `statusSeparator` | `" "` / `"  │  "` | Inline and status-row separators |
+| | `contextBar` | `8/━/─` | `width` is clamped to 1-40 |
+| | `autoCompactLabel` / `manualCompactLabel` | `(auto)` / `(manual)` | Compaction mode labels |
+| | `colors` | `{}` | Theme token per role; invalid tokens fall back |
+| `diff` | `maxLines` / `expandedMaxLines` | `16` / `200` | Collapsed and expanded diff limits |
+| | `tabWidth` | `2` | Tab expansion width (1-16) |
+| | `inlineChanges` / `pairChanges` | `true` | Inline emphasis and line pairing |
+| | `lineNumbers` / `rowBackgrounds` | `true` | Gutter numbers and tinted rows |
+| | `gutter` | `pipe` | `pipe`, `bar`, or `none` |
+| | `fullWidthBackground` / `showStats` | `true` | Pad rows to the width and show `+N -M` |
+| | `colors` | `{}` | Diff fg/bg overrides and `inlineEmphasis` |
+
+Footer segments: `cwd`, `branch`, `gitDiff`, `provider`, `model`, `thinking`, `tokens`, `cacheRead`, `cacheHit`, `cost`, `contextBar`, `context`, `autoCompact`, `statuses`, plus the `spacer` token that splits left/right alignment. Unknown ids are ignored. Extension statuses are always dynamic, never filtered by name.
+
+## Skills
+
+- `pi-good-themes` documents the themes and how to customize or validate them.
+- `configure-pi-good-themes` covers installing, updating, and troubleshooting this package.
+- `release-pi-good-themes` walks through publishing from this monorepo.
 
 ## Development
-
-Unit tests cover footer formatting, diff parsing/rendering, and strict theme schema validation:
 
 ```sh
 cd pi-good-themes
 node --test test/*.test.ts
 ```
 
-Note: runtime/interactive testing inside pi requires running `pi` against an isolated `PI_CODING_AGENT_DIR` (for example `PI_CODING_AGENT_DIR=$(mktemp -d) pi -e ./pi-good-themes`).
-
 The package lives in `pi-good-themes/` inside the monorepo. `scripts/publish-package.sh pi-good-themes` publishes its contents to the `pkg-pi-good-themes` branch.
+
+## Credits
+
+Ported from [amp-themes](https://www.npmjs.com/package/amp-themes) (MIT, Copyright (c) 2026 Frank). See [NOTICE](./NOTICE).
