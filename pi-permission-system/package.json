@@ -1,0 +1,25 @@
+{
+	"name": "pi-permission-system",
+	"version": "0.1.0",
+	"description": "Codex-inspired permission modes for the pi coding agent: full access, ask every time, and auto-review using pi's own models.",
+	"license": "MIT",
+	"type": "module",
+	"keywords": [
+		"pi-package",
+		"pi",
+		"permissions",
+		"security",
+		"auto-review"
+	],
+	"pi": {
+		"extensions": [
+			"./extensions/permission-system.ts"
+		]
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-coding-agent": "*"
+	},
+	"scripts": {
+		"test": "node --test test/*.test.ts"
+	}
+}

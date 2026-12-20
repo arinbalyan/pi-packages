@@ -1,0 +1,9 @@
+{
+	"mode": "auto-review",
+	"autoReview": {
+		"provider": "anthropic",
+		"model": "claude-haiku-4-5",
+		"reasoningEffort": "low",
+		"timeoutMs": 60000
+	}
+}
