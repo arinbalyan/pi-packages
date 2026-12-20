@@ -168,7 +168,7 @@ export default function permissionSystem(pi: ExtensionAPI) {
 						},
 					],
 				},
-				{ signal, reasoningEffort: reasoningEffort as never },
+				{ signal, reasoningEffort: reasoningEffort as never, sessionId: ctx.sessionManager.getSessionId() },
 			);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
