@@ -1,6 +1,6 @@
 # pi-good-themes
 
-Curated dark and light themes for the [pi coding agent](https://pi.dev), plus a full UI suite: automatic appearance switching, rounded editor chrome, a command palette, compact tool rendering, a configurable footer, and pristine inline diffs for `edit`/`write`.
+Curated dark and light themes for the [pi coding agent](https://pi.dev), plus a full UI suite: automatic appearance switching, optional editor chrome and command palette, compact tool rendering, a configurable footer, and pristine inline diffs for `edit`/`write`.
 
 ## Themes
 
@@ -59,17 +59,17 @@ PI_GOOD_THEMES_APPEARANCE=light pi
 
 ## What the extension renders
 
-### Editor chrome
+### Editor chrome (optional)
 
-A rounded editor border with the session cost top-left, `model · thinking · context%` top-right, and the live working status plus `cwd (branch)` on the bottom border. The working status moves through Waiting, Thinking, Streaming, and Using tools as the agent runs. Typing `/` at the start of an empty prompt opens the command palette.
+Disabled by default so pi's built-in prompt stays clean. Set `editor.enabled` to `true` to add a rounded editor border with the session cost top-left, `model · thinking · context%` top-right, the live working status plus `cwd (branch)` on the bottom border, and the `/` command palette. The working status moves through Waiting, Thinking, Streaming, and Using tools as the agent runs.
 
 ### Configurable footer
 
-The footer stays enabled by default and is fully configurable (see below). Three-line default layout:
+The footer stays enabled by default and is fully configurable (see below). Default two-line layout:
 
 - **Line 1:** home-abbreviated project path, git branch, live working-tree diff stats, and right-aligned `(provider) model • thinking`.
 - **Line 2:** input/output tokens (`↑`/`↓`), cache read (`R`), cache hit rate (`CH%`), cost (`$`), a context bar, used/total context, and the compaction mode.
-- **Line 3+:** every extension status from `footerData.getExtensionStatuses()`, rendered dynamically in pi's order and wrapped at narrow widths.
+- **Line 3+ (off by default):** extension statuses from `footerData.getExtensionStatuses()`, rendered dynamically in pi's order and wrapped at narrow widths when `footer.show.statuses` is `true`.
 
 ### Tool rendering
 
@@ -97,7 +97,7 @@ Complete example:
 ```json
 {
 	"appearance": { "enabled": true, "darkTheme": "good-dark", "lightTheme": "good-light" },
-	"editor": { "enabled": true, "hideBuiltInWorking": true, "commandPalette": true, "minBodyLines": 2 },
+	"editor": { "enabled": false, "hideBuiltInWorking": true, "commandPalette": true, "minBodyLines": 2 },
 	"userMessage": { "enabled": true, "thinkingColorSync": true },
 	"tools": { "enabled": true, "previewLines": 8, "bashPreviewLines": 10, "expandedPreviewMaxLines": 4000 },
 	"footer": {
@@ -108,7 +108,7 @@ Complete example:
 		"contextBar": { "width": 8, "filled": "━", "empty": "─" },
 		"autoCompactLabel": "(auto)",
 		"manualCompactLabel": "(manual)",
-		"show": { "cwd": true, "branch": true, "gitDiff": true, "provider": true, "model": true, "thinking": true, "tokens": true, "cacheRead": true, "cacheHit": true, "cost": true, "contextBar": true, "context": true, "autoCompact": true, "statuses": true },
+		"show": { "cwd": true, "branch": true, "gitDiff": true, "provider": true, "model": true, "thinking": true, "tokens": true, "cacheRead": true, "cacheHit": true, "cost": true, "contextBar": true, "context": true, "autoCompact": true, "statuses": false },
 		"colors": { "cwd": "text", "branch": "success", "model": "accent", "separator": "dim" }
 	},
 	"diff": {
@@ -133,7 +133,7 @@ Complete example:
 |---|---|---|---|
 | `appearance` | `enabled` | `true` | Auto-switch between the two managed themes |
 | | `darkTheme` / `lightTheme` | `good-dark` / `good-light` | Theme names to switch between |
-| `editor` | `enabled` | `true` | Rounded editor chrome and palette |
+| `editor` | `enabled` | `false` | Rounded editor chrome and palette (opt-in) |
 | | `hideBuiltInWorking` | `true` | Hide pi's built-in working row |
 | | `commandPalette` | `true` | Open the palette on `/` |
 | | `minBodyLines` | `2` | Minimum editor body height (1-10) |
@@ -146,7 +146,7 @@ Complete example:
 | `footer` | `enabled` | `true` | Hide the whole footer with `false` |
 | | `layout` | `full` | `full`, `compact`, or `minimal` |
 | | `lines` | preset | Explicit lines, each an array of segment ids |
-| | `show` | all true | Per-segment toggles |
+| | `show` | all true except `statuses` | Per-segment toggles |
 | | `separator` / `statusSeparator` | `" "` / `"  │  "` | Inline and status-row separators |
 | | `contextBar` | `8/━/─` | `width` is clamped to 1-40 |
 | | `autoCompactLabel` / `manualCompactLabel` | `(auto)` / `(manual)` | Compaction mode labels |
@@ -159,7 +159,7 @@ Complete example:
 | | `fullWidthBackground` / `showStats` | `true` | Pad rows to the width and show `+N -M` |
 | | `colors` | `{}` | Diff fg/bg overrides and `inlineEmphasis` |
 
-Footer segments: `cwd`, `branch`, `gitDiff`, `provider`, `model`, `thinking`, `tokens`, `cacheRead`, `cacheHit`, `cost`, `contextBar`, `context`, `autoCompact`, `statuses`, plus the `spacer` token that splits left/right alignment. Unknown ids are ignored. Extension statuses are always dynamic, never filtered by name.
+Footer segments: `cwd`, `branch`, `gitDiff`, `provider`, `model`, `thinking`, `tokens`, `cacheRead`, `cacheHit`, `cost`, `contextBar`, `context`, `autoCompact`, `statuses`, plus the `spacer` token that splits left/right alignment. Unknown ids are ignored. Extension statuses are always dynamic, never filtered by name, and are hidden by default; enable them with `footer.show.statuses`.
 
 ## Skills
 

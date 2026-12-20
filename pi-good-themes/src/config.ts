@@ -234,7 +234,7 @@ export const DEFAULT_APPEARANCE_CONFIG: AppearanceConfig = {
 };
 
 export const DEFAULT_EDITOR_CONFIG: EditorChromeConfig = {
-	enabled: true,
+	enabled: false,
 	hideBuiltInWorking: true,
 	commandPalette: true,
 	showCost: true,
@@ -269,7 +269,7 @@ export const DEFAULT_FOOTER_CONFIG: FooterConfig = {
 		contextBar: true,
 		context: true,
 		autoCompact: true,
-		statuses: true,
+		statuses: false,
 	},
 	separator: " ",
 	statusSeparator: "  │  ",

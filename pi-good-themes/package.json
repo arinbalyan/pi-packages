@@ -1,6 +1,6 @@
 {
 	"name": "pi-good-themes",
-	"version": "0.2.0",
+	"version": "0.2.1",
 	"description": "Curated dark and light themes, auto appearance switching, editor chrome, command palette, compact tool rendering, a configurable footer, and pristine inline diffs for the pi coding agent.",
 	"license": "MIT",
 	"type": "module",

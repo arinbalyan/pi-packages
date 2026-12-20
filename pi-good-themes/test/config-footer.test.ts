@@ -72,6 +72,8 @@ function footerConfig(overrides: Parameters<typeof resolveConfig>[0]): ReturnTyp
 test("config: missing file or no path yields defaults", () => {
 	const cfg = loadConfig({});
 	assert.deepEqual(cfg.footer.show, DEFAULT_CONFIG.footer.show);
+	assert.equal(cfg.editor.enabled, false);
+	assert.equal(cfg.footer.show.statuses, false);
 	assert.equal(cfg.footer.layout, "full");
 	assert.equal(cfg.diff.maxLines, 16);
 	assert.equal(cfg.tools.previewLines, 8);
@@ -180,7 +182,13 @@ test("footer: statuses stay dynamic and are not filtered by name", () => {
 			["another-one", "beta: two"],
 		]),
 	);
-	const lines = layoutFooter(sampleInput({ statuses }), PLAIN_THEME, 80);
+	const lines = layoutFooter(
+		sampleInput({ statuses }),
+		PLAIN_THEME,
+		80,
+		DEFAULT_MEASURE,
+		footerConfig({ show: { statuses: true } }),
+	);
 	assert.ok(lines.some((line) => line.includes("alpha: one")));
 	assert.ok(lines.some((line) => line.includes("beta: two")));
 });
@@ -210,7 +218,7 @@ test("footer: custom statusSeparator is used for status rows", () => {
 		PLAIN_THEME,
 		120,
 		DEFAULT_MEASURE,
-		footerConfig({ statusSeparator: " :: " }),
+		footerConfig({ show: { statuses: true }, statusSeparator: " :: " }),
 	);
 	assert.ok(lines.some((line) => line.includes("a: 1 :: b: 2")));
 });
