@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { resolveConfig } from "../src/config.ts";
 import {
 	DEFAULT_MEASURE,
 	abbreviateHome,
@@ -48,6 +49,8 @@ const ANSI_THEME: ThemeStyler = {
 	fg: (_token, text) => `\x1b[36m${text}\x1b[39m`,
 	bold: (text) => `\x1b[1m${text}\x1b[22m`,
 };
+
+const STATUSES_ON = resolveConfig({ footer: { show: { statuses: true } } }).footer;
 
 test("abbreviateHome shortens home directory cleanly", () => {
 	assert.equal(abbreviateHome("/home/alice", "/home/alice"), "~");
@@ -167,6 +170,30 @@ test("wrapStatusItems wraps onto multiple lines instead of dropping statuses", (
 	assert.ok(joined.indexOf("beta: ACTIVE") < joined.indexOf("other: ask"));
 });
 
+test("default footer hides extension statuses", () => {
+	const lines = layoutFooter(
+		{
+			cwd: "/home/alice/Projects/pi-packages",
+			home: "/home/alice",
+			gitBranch: "main",
+			gitStats: null,
+			provider: "example-provider",
+			modelId: "example-model-v1",
+			thinkingLevel: "high",
+			totals: { input: 12_000, output: 3_400, cacheRead: 0, cacheWrite: 0, cost: 0 },
+			contextTokens: 20_000,
+			contextWindow: 200_000,
+			contextPercent: 10,
+			autoCompactEnabled: true,
+			statuses: normalizeExtensionStatuses(new Map([["opencode-go-cache", "opencode-go-cache: enabled"]])),
+		},
+		PLAIN_THEME,
+		110,
+	);
+	assert.equal(lines.length, 2);
+	assert.ok(!lines.some((line) => line.includes("opencode-go-cache")));
+});
+
 test("layoutFooter renders all core fields and stays within requested width", () => {
 	const lines = layoutFooter(
 		{
@@ -192,6 +219,8 @@ test("layoutFooter renders all core fields and stays within requested width", ()
 		},
 		PLAIN_THEME,
 		110,
+		DEFAULT_MEASURE,
+		STATUSES_ON,
 	);
 	assert.equal(lines.length, 3);
 	assert.match(lines[0], /~\/Projects\/pi-packages \(main\) \+42 -7/);
@@ -251,6 +280,8 @@ test("layoutFooter applies theme thinking token and handles narrow width gracefu
 		},
 		ANSI_THEME,
 		90,
+		undefined,
+		STATUSES_ON,
 	);
 	assert.equal(ansiLines.length, 3);
 	assert.match(ansiLines[0], /claude-sonnet-4-5/);
@@ -277,6 +308,8 @@ test("layoutFooter applies theme thinking token and handles narrow width gracefu
 		},
 		PLAIN_THEME,
 		40,
+		DEFAULT_MEASURE,
+		STATUSES_ON,
 	);
 	assert.ok(narrow.length >= 3);
 	for (const line of narrow) {

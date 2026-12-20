@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.1] - 2026-12-20
+
+### Changed
+- Editor chrome and the command palette are now disabled by default, keeping pi's built-in prompt clean. Enable with `editor.enabled: true`.
+- Extension statuses are hidden from the footer by default (`footer.show.statuses: false`). Enable them in config if desired.
+
+### Fixed
+- Disabling editor chrome now leaves pi's built-in working row and working messages untouched.
+
 ## [0.2.0] - 2026-12-20
 
 ### Added

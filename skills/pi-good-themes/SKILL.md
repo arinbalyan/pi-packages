@@ -5,7 +5,7 @@ description: Choose, pair, customize, and validate pi coding agent themes and UI
 
 # pi-good-themes
 
-`pi-good-themes` ships eight themes in `themes/` plus an extension that adds automatic appearance switching, editor chrome, a command palette, compact tool rendering, a configurable footer, and inline diff rendering for `edit`/`write`. No extra slash command is added. Select themes through pi's built-in `/settings` > **Theme** menu.
+`pi-good-themes` ships eight themes in `themes/` plus an extension that adds automatic appearance switching, optional editor chrome and command palette, compact tool rendering, a configurable footer, and inline diff rendering for `edit`/`write`. No extra slash command is added. Select themes through pi's built-in `/settings` > **Theme** menu.
 
 ## Available themes
 

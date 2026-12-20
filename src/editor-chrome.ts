@@ -333,6 +333,8 @@ export function registerEditorChrome(
 	config: EditorChromeConfig,
 	hooks: EditorChromeHooks,
 ): void {
+	if (!config.enabled) return;
+
 	const activeToolExecutions = new Set<string>();
 	let activeThinkingLevel = "off";
 	let activeCtx: ExtensionContext | undefined;
@@ -411,25 +413,23 @@ export function registerEditorChrome(
 		activeCtx = ctx;
 		activeThinkingLevel = pi.getThinkingLevel();
 
-		if (config.enabled) {
-			ctx.ui.setEditorComponent((tui, theme, keybindings) => {
-				activeTui = tui;
-				return new GoodEditor(
-					tui,
-					theme,
-					keybindings,
-					() => activeCtx ?? ctx,
-					() => activeThinkingLevel,
-					() => ({
-						active: isWorking,
-						message: workingMessage,
-						frame: WORKING_FRAMES[workingFrameIndex] ?? WORKING_FRAMES[0],
-					}),
-					openCommandPalette,
-					config.commandPalette,
-				);
-			});
-		}
+		ctx.ui.setEditorComponent((tui, theme, keybindings) => {
+			activeTui = tui;
+			return new GoodEditor(
+				tui,
+				theme,
+				keybindings,
+				() => activeCtx ?? ctx,
+				() => activeThinkingLevel,
+				() => ({
+					active: isWorking,
+					message: workingMessage,
+					frame: WORKING_FRAMES[workingFrameIndex] ?? WORKING_FRAMES[0],
+				}),
+				openCommandPalette,
+				config.commandPalette,
+			);
+		});
 
 		if (config.hideBuiltInWorking) {
 			ctx.ui.setWorkingVisible(false);
