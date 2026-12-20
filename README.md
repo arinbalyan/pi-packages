@@ -7,6 +7,7 @@ A monorepo of [pi coding agent](https://pi.dev) packages. Every package can be i
 | Package | Description | Install |
 |---|---|---|
 | [`pi-permission-system`](./pi-permission-system) | Codex-inspired permission modes: full access, ask every time, auto-review with pi's own model | `pi install git:github.com/arinbalyan/pi-packages@pkg-pi-permission-system` |
+| [`pi-good-themes`](./pi-good-themes) | Curated dark/light themes, auto appearance switching, editor chrome, command palette, compact tool rendering, configurable footer, and pristine inline diffs | `pi install git:github.com/arinbalyan/pi-packages@pkg-pi-good-themes` |
 
 ## How single-package installs work
 
@@ -15,15 +16,17 @@ Pi installs a git package from the repository root, so each package here lives o
 ```text
 main                       -> monorepo source (all packages in folders)
 pkg-pi-permission-system   -> contents of pi-permission-system/ at the root
+pkg-pi-good-themes         -> contents of pi-good-themes/ at the root
 pkg-<future package>       -> contents of <future package>/ at the root
 ```
 
 The `pkg-` prefix keeps the branch name from colliding with the same-named folder on `main` (`git checkout` refuses an ambiguous path/branch name).
 
-Install one package with the branch ref:
+Install one package with its branch ref:
 
 ```sh
 pi install git:github.com/arinbalyan/pi-packages@pkg-pi-permission-system
+pi install git:github.com/arinbalyan/pi-packages@pkg-pi-good-themes
 ```
 
 Tags and commits work in place of the branch name too (`@<ref>`), so you can pin a version later.
@@ -48,15 +51,16 @@ Install instructions become `pi install git:github.com/arinbalyan/pi-packages@pk
 
 ## Development
 
-Each package has its own tests. For `pi-permission-system`:
+Each package has its own tests:
 
 ```sh
-cd pi-permission-system
-node --test test/*.test.ts
+cd pi-permission-system && node --test test/*.test.ts
+cd pi-good-themes && node --test test/*.test.ts
 ```
 
 Try a package locally without publishing a branch:
 
 ```sh
 pi -e ./pi-permission-system
+pi -e ./pi-good-themes
 ```
