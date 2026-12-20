@@ -68,6 +68,7 @@ export type FooterSegmentId =
 	| "cwd"
 	| "branch"
 	| "gitDiff"
+	| "speed"
 	| "provider"
 	| "model"
 	| "thinking"
@@ -86,6 +87,7 @@ export const FOOTER_SEGMENT_IDS = new Set<FooterSegmentId>([
 	"cwd",
 	"branch",
 	"gitDiff",
+	"speed",
 	"provider",
 	"model",
 	"thinking",
@@ -103,6 +105,7 @@ export interface FooterShowConfig {
 	cwd: boolean;
 	branch: boolean;
 	gitDiff: boolean;
+	speed: boolean;
 	provider: boolean;
 	model: boolean;
 	thinking: boolean;
@@ -127,6 +130,7 @@ export interface FooterColorOverrides {
 	branch?: string;
 	gitAdded?: string;
 	gitRemoved?: string;
+	speed?: string;
 	provider?: string;
 	model?: string;
 	thinking?: string;
@@ -259,6 +263,7 @@ export const DEFAULT_FOOTER_CONFIG: FooterConfig = {
 		cwd: true,
 		branch: true,
 		gitDiff: true,
+		speed: true,
 		provider: true,
 		model: true,
 		thinking: true,
@@ -322,6 +327,7 @@ const FOOTER_COLOR_KEYS: Array<keyof FooterColorOverrides> = [
 	"branch",
 	"gitAdded",
 	"gitRemoved",
+	"speed",
 	"provider",
 	"model",
 	"thinking",
@@ -354,6 +360,7 @@ const FOOTER_SHOW_KEYS: Array<keyof FooterShowConfig> = [
 	"cwd",
 	"branch",
 	"gitDiff",
+	"speed",
 	"provider",
 	"model",
 	"thinking",

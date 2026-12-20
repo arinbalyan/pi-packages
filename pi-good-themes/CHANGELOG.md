@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.5] - 2026-12-20
+
+### Added
+- Live model output speed (`tok/s`) in the footer and rounded prompt border, left of the provider name. Updates while streaming and settles to the final assistant `usage.output`/`durationMs`; configurable via `footer.show.speed` and `footer.colors.speed`.
+
 ## [0.2.4] - 2026-12-20
 
 ### Fixed

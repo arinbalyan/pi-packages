@@ -75,6 +75,7 @@ test("config: missing file or no path yields defaults", () => {
 	assert.equal(cfg.editor.enabled, true);
 	assert.equal(cfg.footer.enabled, false);
 	assert.equal(cfg.footer.show.statuses, false);
+	assert.equal(cfg.footer.show.speed, true);
 	assert.equal(cfg.footer.layout, "full");
 	assert.equal(cfg.diff.maxLines, 16);
 	assert.equal(cfg.tools.previewLines, 8);
@@ -134,10 +135,20 @@ test("config: numbers are clamped to sane ranges", () => {
 });
 
 test("config: partial config keeps other defaults", () => {
-	const cfg = resolveConfig({ footer: { show: { cost: false } } });
+	const cfg = resolveConfig({ footer: { show: { cost: false, speed: false } } });
 	assert.equal(cfg.footer.show.cost, false);
+	assert.equal(cfg.footer.show.speed, false);
 	assert.equal(cfg.footer.show.tokens, true);
 	assert.equal(cfg.footer.enabled, false);
+});
+
+test("config: speed segment can be hidden or included in custom footer lines", () => {
+	const cfg = footerConfig({ show: { speed: false }, lines: [["speed", "provider"]] });
+	const lines = layoutFooter(sampleInput({ speed: 42.3 }), PLAIN_THEME, 80, DEFAULT_MEASURE, cfg);
+	assert.deepEqual(lines, ["(example-provider)"]);
+	const shown = footerConfig({ lines: [["speed", "provider"]] });
+	const shownLines = layoutFooter(sampleInput({ speed: 42.3 }), PLAIN_THEME, 80, DEFAULT_MEASURE, shown);
+	assert.match(shownLines[0], /42\.3 tok\/s \(example-provider\)/);
 });
 
 test("config: invalid color tokens are dropped, valid ones kept", () => {
