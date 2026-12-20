@@ -81,7 +81,7 @@ The separate footer lines are hidden by default (`footer.enabled: false`) becaus
 
 Compact, self-authored renderers for the built-in `read`, `grep`, `find`, `ls`, `bash`, `edit`, and `write` tools (MCP tools keep pi's defaults):
 
-- Headers such as `read path:1-15`, `grep /pattern/ in dir`, `$ command`, `edit path (2 edits)`, `write path (1.2KB)`. Multiline bash commands collapse to the first line plus `… (+N lines)` so headers stay single-line and full-width tinted.
+- Headers such as `read path:1-15`, `grep /pattern/ in dir`, `$ command`, `edit path (2 edits)`, `write path (1.2KB)`. Long bash commands wrap to the available width and multiline commands are shown in full so you can see exactly what ran.
 - Collapsed output previews (8 lines by default, 10 for bash) with a `… (N more lines, ctrl+o to expand)` hint, and per-tool truncation notices that match pi's wording.
 - A live braille spinner and elapsed time for running bash commands.
 - `edit`/`write` route through the inline diff engine described below.

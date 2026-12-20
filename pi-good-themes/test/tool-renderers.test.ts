@@ -239,7 +239,7 @@ test("rendered rows keep ANSI intact and never exceed the width", () => {
 });
 
 
-test("bash call header flattens multiline heredoc commands onto one line", () => {
+test("bash call shows the entire multiline command without truncation", () => {
 	const component = renderBashCall(
 		{ command: "cd /repo && python3 - <<'PY'\np=Path('src/a.ts')\nprint(p)\nPY" },
 		PLAIN_THEME,
@@ -253,9 +253,33 @@ test("bash call header flattens multiline heredoc commands onto one line", () =>
 		} as never,
 	);
 	const lines = component.render(80);
-	assert.equal(lines.length, 1);
-	assert.ok(!lines[0].includes("\n"));
-	assert.match(lines[0], /python3 - <<'PY'/);
-	assert.match(lines[0], /\+3 lines/);
-	assert.doesNotMatch(lines[0], /p=Path/);
+	assert.ok(lines.length > 1);
+	assert.ok(lines.every((line) => !line.includes("\n")));
+	assert.ok(lines.some((line) => line.includes("python3 - <<'PY'")));
+	assert.ok(lines.some((line) => line.includes("p=Path('src/a.ts')")));
+	assert.ok(lines.some((line) => line.includes("print(p)")));
+	assert.ok(lines.some((line) => line.includes("PY")));
+	assert.ok(lines.every((line) => !line.includes("lines")));
+});
+
+test("bash call wraps long commands to the available width", () => {
+	const command = `echo ${"x".repeat(120)}`;
+	const component = renderBashCall(
+		{ command },
+		PLAIN_THEME,
+		{
+			args: {},
+			state: {},
+			executionStarted: false,
+			isPartial: false,
+			isError: false,
+			invalidate() {},
+		} as never,
+	);
+	const lines = component.render(40);
+	assert.ok(lines.length > 1);
+	for (const line of lines) {
+		assert.ok(visible(line) <= 40, `too wide: ${JSON.stringify(line)}`);
+	}
+	assert.equal(lines.map((line) => line.slice(2)).join(""), command);
 });
