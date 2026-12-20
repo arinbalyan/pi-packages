@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.2] - 2026-12-20
+
+### Fixed
+- Restored the rounded editor chrome, cost/model/thinking/context info, working status, cwd/branch, and `/` command palette as enabled by default. Extension statuses remain hidden by default.
+
 ## [0.2.1] - 2026-12-20
 
 ### Changed

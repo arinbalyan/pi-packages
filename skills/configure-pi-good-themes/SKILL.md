@@ -7,7 +7,7 @@ description: Use when configuring, installing, updating, troubleshooting, or swi
 
 ## Overview
 
-`pi-good-themes` is a Pi UI package. It provides optional rounded editor chrome (disabled by default), self-authored compact tool rendering for Pi's built-in tools, a configurable footer, and themes including `good-dark` and `good-light` that auto-switch to follow device appearance.
+`pi-good-themes` is a Pi UI package. It provides rounded editor chrome, self-authored compact tool rendering for Pi's built-in tools, a configurable footer, and themes including `good-dark` and `good-light` that auto-switch to follow device appearance.
 
 Goal: make the package load once, avoid renderer conflicts, and set the intended theme.
 
@@ -65,7 +65,7 @@ Run a smoke test:
 pi -p "Reply with ok"
 ```
 
-For interactive UI verification, start Pi and confirm the default prompt has no extra border and the footer hides extension statuses. If the user enabled editor chrome, also confirm the rounded border shows cost, `model · thinking · context%`, working status, and `cwd (branch)`.
+For interactive UI verification, start Pi and confirm the editor shows a rounded border with cost, `model · thinking · context%`, working status, and `cwd (branch)`, while the footer hides extension statuses by default.
 
 ## Common issues
 

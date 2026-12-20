@@ -1,6 +1,6 @@
 # pi-good-themes
 
-Curated dark and light themes for the [pi coding agent](https://pi.dev), plus a full UI suite: automatic appearance switching, optional editor chrome and command palette, compact tool rendering, a configurable footer, and pristine inline diffs for `edit`/`write`.
+Curated dark and light themes for the [pi coding agent](https://pi.dev), plus a full UI suite: automatic appearance switching, rounded editor chrome and a command palette, compact tool rendering, a configurable footer, and pristine inline diffs for `edit`/`write`.
 
 ## Themes
 
@@ -59,9 +59,9 @@ PI_GOOD_THEMES_APPEARANCE=light pi
 
 ## What the extension renders
 
-### Editor chrome (optional)
+### Editor chrome
 
-Disabled by default so pi's built-in prompt stays clean. Set `editor.enabled` to `true` to add a rounded editor border with the session cost top-left, `model · thinking · context%` top-right, the live working status plus `cwd (branch)` on the bottom border, and the `/` command palette. The working status moves through Waiting, Thinking, Streaming, and Using tools as the agent runs.
+Enabled by default: a rounded editor border with the session cost top-left, `model · thinking · context%` top-right, the live working status plus `cwd (branch)` on the bottom border, and the `/` command palette. The working status moves through Waiting, Thinking, Streaming, and Using tools as the agent runs. Set `editor.enabled` to `false` for pi's plain built-in prompt.
 
 ### Configurable footer
 
@@ -97,7 +97,7 @@ Complete example:
 ```json
 {
 	"appearance": { "enabled": true, "darkTheme": "good-dark", "lightTheme": "good-light" },
-	"editor": { "enabled": false, "hideBuiltInWorking": true, "commandPalette": true, "minBodyLines": 2 },
+	"editor": { "enabled": true, "hideBuiltInWorking": true, "commandPalette": true, "minBodyLines": 2 },
 	"userMessage": { "enabled": true, "thinkingColorSync": true },
 	"tools": { "enabled": true, "previewLines": 8, "bashPreviewLines": 10, "expandedPreviewMaxLines": 4000 },
 	"footer": {
@@ -133,7 +133,7 @@ Complete example:
 |---|---|---|---|
 | `appearance` | `enabled` | `true` | Auto-switch between the two managed themes |
 | | `darkTheme` / `lightTheme` | `good-dark` / `good-light` | Theme names to switch between |
-| `editor` | `enabled` | `false` | Rounded editor chrome and palette (opt-in) |
+| `editor` | `enabled` | `true` | Rounded editor chrome and palette |
 | | `hideBuiltInWorking` | `true` | Hide pi's built-in working row |
 | | `commandPalette` | `true` | Open the palette on `/` |
 | | `minBodyLines` | `2` | Minimum editor body height (1-10) |
