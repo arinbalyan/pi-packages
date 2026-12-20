@@ -197,3 +197,56 @@ test("parseDiff and renderDiffLines handle edge cases cleanly", () => {
 		assert.ok(Array.from(line).length <= 8, `line exceeded width 8: ${line}`);
 	}
 });
+
+test("renderDiffLines keeps pi Box background open across row padding and ellipsis", () => {
+	const BG = "\x1b[48;5;22m";
+	const PI_THEME: DiffThemeStyler = {
+		fg: (_token, text) => `\x1b[32m${text}\x1b[39m`,
+		bg: (_token, text) => `${BG}${text}\x1b[49m`,
+		bold: (text) => `\x1b[1m${text}\x1b[22m`,
+		getBgAnsi: () => BG,
+		style: (text, opts) => {
+			let prefix = "";
+			let suffix = "";
+			if (opts.fg) {
+				prefix += "\x1b[32m";
+				suffix = `\x1b[39m${suffix}`;
+			}
+			if (opts.bg) {
+				prefix += BG;
+				suffix = `\x1b[49m${suffix}`;
+			}
+			if (opts.bold) {
+				prefix += "\x1b[1m";
+				suffix = `\x1b[22m${suffix}`;
+			}
+			return `${prefix}${text}${suffix}`;
+		},
+	};
+	const PI_MEASURE: TextMeasure = {
+		visibleWidth: (text) => Array.from(text.replace(ANSI_RE, "")).length,
+		truncateToWidth: (text, maxWidth) => {
+			const plain = text.replace(ANSI_RE, "");
+			if (Array.from(plain).length <= maxWidth) return text;
+			if (maxWidth <= 3) return "…";
+			return `${plain.slice(0, maxWidth - 3)}\x1b[0m...\x1b[0m`;
+		},
+	};
+
+	const long = renderDiffLines(
+		[{ kind: "add", newLine: 12, text: "EXPECT_THROW(gemm::gemm(gemm::Kernel::Naive, A, B, C), std::invalid_argument);" }],
+		PI_THEME,
+		20,
+		{},
+		PI_MEASURE,
+	).lines[0];
+	assert.equal(PI_MEASURE.visibleWidth(long), 20);
+	assert.equal(long.startsWith(BG), true);
+	assert.equal(long.includes("\x1b[49m"), false);
+	assert.equal(long.includes("\x1b[0m"), false);
+	assert.match(long, /\.\.\./);
+
+	// Box.applyBg wraps each line with the outer background and resets only at the end.
+	const boxed = PI_THEME.bg("toolSuccessBg", ` ${long} `);
+	assert.equal(boxed.indexOf("\x1b[49m"), boxed.length - "\x1b[49m".length);
+});

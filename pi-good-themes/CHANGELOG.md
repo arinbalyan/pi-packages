@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.6] - 2026-12-20
+
+### Fixed
+- Diff rows keep their background across the full tool-card width, including trailing padding and truncation ellipses, instead of leaving dark gaps at the right edge.
+
 ## [0.2.5] - 2026-12-20
 
 ### Added
