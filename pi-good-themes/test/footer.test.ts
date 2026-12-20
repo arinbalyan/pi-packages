@@ -5,9 +5,12 @@ import {
 	DEFAULT_MEASURE,
 	abbreviateHome,
 	computeCacheHitRate,
+	computeResponseSpeed,
 	contextColorToken,
+	extractLatestResponseSpeed,
 	extractSessionTotals,
 	formatCost,
+	formatTokensPerSecond,
 	formatTokenCount,
 	layoutFooter,
 	normalizeExtensionStatuses,
@@ -73,6 +76,23 @@ test("formatTokenCount and formatCost match compact pi formatting", () => {
 	assert.equal(formatCost(0.189), "$0.189");
 	assert.equal(formatCost(1.5), "$1.500");
 	assert.equal(formatCost(12.345), "$12.35");
+});
+
+test("response speed uses latest assistant duration and output tokens", () => {
+	assert.equal(formatTokensPerSecond(null), "");
+	assert.equal(formatTokensPerSecond(0), "");
+	assert.equal(formatTokensPerSecond(42.34), "42.3 tok/s");
+	assert.equal(formatTokensPerSecond(123.6), "124 tok/s");
+	assert.equal(computeResponseSpeed({ output: 91 }, 9588), (91 / 9588) * 1000);
+	assert.equal(computeResponseSpeed({ output: 0 }, 9588), null);
+	assert.equal(computeResponseSpeed({ output: 91 }, 0), null);
+	const speed = extractLatestResponseSpeed([
+		{ type: "message", message: { role: "assistant", usage: { output: 50 }, durationMs: 1000 } },
+		{ type: "message", message: { role: "user" } },
+		{ type: "message", message: { role: "assistant", usage: { output: 120 }, durationMs: 2000 } },
+		{ type: "message", message: { role: "assistant", usage: { output: 80 } } },
+	]);
+	assert.equal(speed, 60);
 });
 
 test("computeCacheHitRate handles zero and populated cache totals", () => {
@@ -366,6 +386,7 @@ test("renderFooterBorderLabels maps footer lines onto rounded border corners", (
 		home: "/home/alice",
 		gitBranch: "main",
 		gitStats: { added: 2, removed: 1 },
+		speed: 42.34,
 		provider: "opencode-go",
 		modelId: "deepseek-v4.1-flash",
 		thinkingLevel: "max",
@@ -378,7 +399,7 @@ test("renderFooterBorderLabels maps footer lines onto rounded border corners", (
 	};
 	const labels = renderFooterBorderLabels(input, PLAIN_THEME, resolveConfig({}).footer);
 	assert.match(labels.topLeft, /~\/Projects\/pi-packages \(main\) \+2 -1/);
-	assert.match(labels.topRight, /\(opencode-go\) deepseek-v4\.1-flash • max/);
+	assert.match(labels.topRight, /42\.3 tok\/s \(opencode-go\) deepseek-v4\.1-flash • max/);
 	assert.match(labels.bottomLeft, /↑1\.3M ↓229k R20M CH\d+\.\d+% \$0\.410/);
 	assert.match(labels.bottomRight, /7\.6%\/1\.0M \(auto\)/);
 	assert.ok(!labels.topRight.includes("opencode-go-cache"));

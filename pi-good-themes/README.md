@@ -67,13 +67,13 @@ PI_GOOD_THEMES_APPEARANCE=light pi
 
 ### Editor chrome
 
-Enabled by default: a rounded editor border and the `/` command palette. The border carries the session info: on top, `cwd (branch)` with diff stats on the left and `(provider) model • thinking` with cost on the right; on the bottom, the live working status with tokens/cache/cost on the left and the context bar, context usage, and compaction mode on the right. The working status moves through Waiting, Thinking, Streaming, and Using tools as the agent runs. Set `editor.enabled` to `false` for pi's plain built-in prompt.
+Enabled by default: a rounded editor border and the `/` command palette. The border carries the session info: on top, `cwd (branch)` with diff stats on the left and live model speed (`tok/s`), `(provider) model • thinking` on the right; on the bottom, the live working status with tokens/cache/cost on the left and the context bar, context usage, and compaction mode on the right. The working status moves through Waiting, Thinking, Streaming, and Using tools as the agent runs. Set `editor.enabled` to `false` for pi's plain built-in prompt.
 
 ### Configurable footer
 
 The separate footer lines are hidden by default (`footer.enabled: false`) because the same info lives on the editor border. Set `footer.enabled` to `true` to show the classic two-line block again; it is fully configurable (see below):
 
-- **Line 1:** home-abbreviated project path, git branch, live working-tree diff stats, and right-aligned `(provider) model • thinking`.
+- **Line 1:** home-abbreviated project path, git branch, live working-tree diff stats, and right-aligned live model speed (`tok/s`), `(provider) model • thinking`.
 - **Line 2:** input/output tokens (`↑`/`↓`), cache read (`R`), cache hit rate (`CH%`), cost (`$`), a context bar, used/total context, and the compaction mode.
 - **Line 3+ (off by default):** extension statuses from `footerData.getExtensionStatuses()`, rendered dynamically in pi's order and wrapped at narrow widths when `footer.show.statuses` is `true`.
 
@@ -114,7 +114,7 @@ Complete example:
 		"contextBar": { "width": 8, "filled": "━", "empty": "─" },
 		"autoCompactLabel": "(auto)",
 		"manualCompactLabel": "(manual)",
-		"show": { "cwd": true, "branch": true, "gitDiff": true, "provider": true, "model": true, "thinking": true, "tokens": true, "cacheRead": true, "cacheHit": true, "cost": true, "contextBar": true, "context": true, "autoCompact": true, "statuses": false },
+		"show": { "cwd": true, "branch": true, "gitDiff": true, "speed": true, "provider": true, "model": true, "thinking": true, "tokens": true, "cacheRead": true, "cacheHit": true, "cost": true, "contextBar": true, "context": true, "autoCompact": true, "statuses": false },
 		"colors": { "cwd": "text", "branch": "success", "model": "accent", "separator": "dim" }
 	},
 	"diff": {
@@ -165,7 +165,7 @@ Complete example:
 | | `fullWidthBackground` / `showStats` | `true` | Pad rows to the width and show `+N -M` |
 | | `colors` | `{}` | Diff fg/bg overrides and `inlineEmphasis` |
 
-Footer segments: `cwd`, `branch`, `gitDiff`, `provider`, `model`, `thinking`, `tokens`, `cacheRead`, `cacheHit`, `cost`, `contextBar`, `context`, `autoCompact`, `statuses`, plus the `spacer` token that splits left/right alignment. Unknown ids are ignored. Extension statuses are always dynamic, never filtered by name, and are hidden by default; enable them with `footer.show.statuses`.
+Footer segments: `cwd`, `branch`, `gitDiff`, `speed`, `provider`, `model`, `thinking`, `tokens`, `cacheRead`, `cacheHit`, `cost`, `contextBar`, `context`, `autoCompact`, `statuses`, plus the `spacer` token that splits left/right alignment. Unknown ids are ignored. `speed` shows the latest model output tokens per second, live while streaming and finalized from the assistant message's `usage.output`/`durationMs`; hide it with `footer.show.speed: false`. Extension statuses are always dynamic, never filtered by name, and are hidden by default; enable them with `footer.show.statuses`.
 
 ## Skills
 

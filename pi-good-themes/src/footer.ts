@@ -40,6 +40,7 @@ export interface FooterRenderInput {
 	home?: string;
 	gitBranch?: string | null;
 	gitStats?: GitDiffStats | null;
+	speed?: number | null;
 	provider?: string | null;
 	modelId?: string | null;
 	thinkingLevel?: string | null;
@@ -95,6 +96,12 @@ export function formatCost(cost: number): string {
 	return value >= 10 ? `$${value.toFixed(2)}` : `$${value.toFixed(3)}`;
 }
 
+export function formatTokensPerSecond(speed: number | null | undefined): string {
+	if (typeof speed !== "number" || !Number.isFinite(speed) || speed <= 0) return "";
+	const value = speed >= 100 ? `${Math.round(speed)}` : speed.toFixed(1);
+	return `${value} tok/s`;
+}
+
 export function computeCacheHitRate(input: number, cacheRead: number, cacheWrite = 0): number | null {
 	const read = finiteNonNegative(cacheRead);
 	if (read <= 0) return null;
@@ -136,6 +143,7 @@ interface LooseEntry {
 	message?: {
 		role?: unknown;
 		usage?: LooseUsage | null;
+		durationMs?: unknown;
 	} | null;
 }
 
@@ -171,6 +179,26 @@ export function extractSessionTotals(entries: unknown): FooterUsageTotals {
 		}
 	}
 	return totals;
+}
+
+export function computeResponseSpeed(usage: LooseUsage | null | undefined, durationMs: unknown): number | null {
+	const output = finiteNonNegative(usage?.output);
+	const ms = typeof durationMs === "number" && Number.isFinite(durationMs) ? durationMs : 0;
+	if (output <= 0 || ms <= 0) return null;
+	return (output / ms) * 1000;
+}
+
+export function extractLatestResponseSpeed(entries: unknown): number | null {
+	if (!Array.isArray(entries)) return null;
+	let speed: number | null = null;
+	for (const raw of entries as LooseEntry[]) {
+		if (!raw || typeof raw !== "object") continue;
+		if (raw.type !== "message" || !raw.message || typeof raw.message !== "object") continue;
+		if (raw.message.role !== "assistant") continue;
+		const next = computeResponseSpeed(raw.message.usage, raw.message.durationMs);
+		if (next !== null) speed = next;
+	}
+	return speed;
 }
 
 export function thinkingTokenForLevel(level: string | null | undefined): string {
@@ -353,6 +381,10 @@ function formatSegment(id: FooterSegmentId, ctx: SegmentContext): string {
 			return branchText(input, theme, config);
 		case "gitDiff":
 			return gitDiffText(input, theme, config);
+		case "speed": {
+			const text = formatTokensPerSecond(input.speed);
+			return text ? theme.fg(colorToken(config, "speed", "muted"), text) : "";
+		}
 		case "provider":
 			return providerText(input, theme, config);
 		case "model":
@@ -406,17 +438,17 @@ function formatSegment(id: FooterSegmentId, ctx: SegmentContext): string {
 
 const LAYOUT_PRESETS: Record<FooterLayoutPreset, FooterLineToken[][]> = {
 	full: [
-		["cwd", "branch", "gitDiff", "spacer", "provider", "model", "thinking"],
+		["cwd", "branch", "gitDiff", "spacer", "speed", "provider", "model", "thinking"],
 		["tokens", "cacheRead", "cacheHit", "cost", "spacer", "contextBar", "context", "autoCompact"],
 		["statuses"],
 	],
 	compact: [
-		["cwd", "branch", "spacer", "model", "thinking"],
+		["cwd", "branch", "spacer", "speed", "model", "thinking"],
 		["tokens", "cost", "spacer", "contextBar", "context", "autoCompact"],
 		["statuses"],
 	],
 	minimal: [
-		["cwd", "spacer", "model"],
+		["cwd", "spacer", "speed", "model"],
 		["cost", "context"],
 		["statuses"],
 	],

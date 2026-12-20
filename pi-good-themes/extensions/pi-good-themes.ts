@@ -7,6 +7,8 @@ import {
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { loadConfig, type PiGoodThemesConfig } from "../src/config.ts";
 import {
+	computeResponseSpeed,
+	extractLatestResponseSpeed,
 	extractSessionTotals,
 	layoutFooter,
 	normalizeExtensionStatuses,
@@ -47,6 +49,22 @@ const TUI_MEASURE: TextMeasure = {
 const GIT_DIFF_TIMEOUT_MS = 3000;
 const FILE_MUTATING_TOOLS = new Set(["edit", "write", "bash", "powershell"]);
 
+interface LiveMessage {
+	role?: unknown;
+	usage?: { output?: number } | null;
+	durationMs?: unknown;
+}
+
+interface LiveEvent {
+	message?: LiveMessage | null;
+	usage?: { output?: number } | null;
+	assistantMessageEvent?: { delta?: unknown } | null;
+}
+
+function finiteNonNegative(value: unknown): number {
+	return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 function readConfig(): PiGoodThemesConfig {
 	return loadConfig({ agentDir: getAgentDir() });
 }
@@ -60,6 +78,9 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 	let gitRefreshPending = false;
 	let lastRefreshCtx: ExtensionContext | null = null;
 	let config = readConfig();
+	let liveSpeed: number | null = null;
+	let streamStartedAt: number | null = null;
+	let streamChars = 0;
 	let footerDataState: {
 		getGitBranch(): string | null;
 		getExtensionStatuses(): ReadonlyMap<string, string>;
@@ -91,6 +112,7 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 			home,
 			gitBranch,
 			gitStats: gitStatsCwd === ctx.cwd ? gitStats : null,
+			speed: liveSpeed ?? extractLatestResponseSpeed(ctx.sessionManager.getBranch()),
 			provider: ctx.model?.provider ?? null,
 			modelId: ctx.model?.id ?? null,
 			thinkingLevel,
@@ -275,6 +297,9 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 
 	pi.on("session_start", async (_event, ctx) => {
 		reloadConfig();
+		liveSpeed = extractLatestResponseSpeed(ctx.sessionManager.getBranch());
+		streamStartedAt = null;
+		streamChars = 0;
 		attachFooter(ctx);
 		syncTheme(ctx, {
 			enabled: config.appearance.enabled,
@@ -306,7 +331,41 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 		requestFooterRender();
 	});
 
-	pi.on("message_end", async () => {
+	pi.on("message_start", async (event) => {
+		const message = (event as LiveEvent).message;
+		if (message?.role !== "assistant") return;
+		streamStartedAt = Date.now();
+		streamChars = 0;
+	});
+
+	pi.on("message_update", async (event) => {
+		const typed = event as LiveEvent;
+		const message = typed.message;
+		if (message?.role !== "assistant") return;
+		if (streamStartedAt === null) streamStartedAt = Date.now();
+		const delta = typed.assistantMessageEvent?.delta;
+		if (typeof delta === "string") streamChars += delta.length;
+		const elapsedMs = Date.now() - streamStartedAt;
+		if (elapsedMs < 100) return;
+		const usage = finiteNonNegative(message?.usage?.output) || finiteNonNegative(typed.usage?.output);
+		const tokens = usage > 0 ? usage : streamChars > 0 ? Math.max(1, streamChars / 4) : 0;
+		if (tokens > 0) {
+			liveSpeed = (tokens / elapsedMs) * 1000;
+			requestFooterRender();
+		}
+	});
+
+	pi.on("message_end", async (event) => {
+		const message = (event as LiveEvent).message;
+		if (message?.role === "assistant") {
+			const elapsedMs = streamStartedAt !== null ? Date.now() - streamStartedAt : 0;
+			const speed =
+				computeResponseSpeed(message.usage, message.durationMs) ??
+				(elapsedMs > 0 ? computeResponseSpeed(message.usage, elapsedMs) : null);
+			if (speed !== null) liveSpeed = speed;
+			streamStartedAt = null;
+			streamChars = 0;
+		}
 		requestFooterRender();
 	});
 
