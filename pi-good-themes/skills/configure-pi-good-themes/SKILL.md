@@ -65,7 +65,7 @@ Run a smoke test:
 pi -p "Reply with ok"
 ```
 
-For interactive UI verification, start Pi and confirm the editor shows a rounded border with cost, `model · thinking · context%`, working status, and `cwd (branch)`, while the footer hides extension statuses by default.
+For interactive UI verification, start Pi and confirm the rounded editor border shows `cwd (branch)` + diff stats and `(provider) model • thinking` on the top corners, plus working status, tokens/cache/cost, context bar/usage, and compaction mode on the bottom corners. The separate footer lines and extension statuses stay hidden by default.
 
 ## Common issues
 
@@ -74,7 +74,7 @@ For interactive UI verification, start Pi and confirm the editor shows a rounded
 | Tool renderer conflict | Another tool-display extension is loaded | `pi remove <package>` |
 | Theme not found | Old theme name or package not installed | Use a shipped theme name; reinstall the package |
 | Editor chrome not showing | Extension disabled or package filtered | Check `pi list` and `~/.pi/agent/settings.json` package filters |
-| Footer missing | `footer.enabled` set to false in config | Set it to `true` or remove the key |
+| Separate footer lines missing | `footer.enabled` defaults to false; info is on the editor border | Set `footer.enabled` to `true` to show the classic block again |
 | Theme keeps switching | Automatic appearance switching is active | Unset `PI_GOOD_THEMES_APPEARANCE` or set `appearance.enabled` to false |
 | Config ignored | Malformed JSON | Validate `pi-good-themes.json`; bad fields fall back silently |
 

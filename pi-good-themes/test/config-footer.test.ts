@@ -73,6 +73,7 @@ test("config: missing file or no path yields defaults", () => {
 	const cfg = loadConfig({});
 	assert.deepEqual(cfg.footer.show, DEFAULT_CONFIG.footer.show);
 	assert.equal(cfg.editor.enabled, true);
+	assert.equal(cfg.footer.enabled, false);
 	assert.equal(cfg.footer.show.statuses, false);
 	assert.equal(cfg.footer.layout, "full");
 	assert.equal(cfg.diff.maxLines, 16);
@@ -114,7 +115,7 @@ test("config: wrong types and unknown keys fall back per field", () => {
 		diff: { maxLines: "many", gutter: "zigzag", tabWidth: -4 },
 		mystery: { nested: true },
 	});
-	assert.equal(cfg.footer.enabled, true);
+	assert.equal(cfg.footer.enabled, false);
 	assert.equal(cfg.footer.layout, "full");
 	assert.equal(cfg.footer.separator, DEFAULT_FOOTER_CONFIG.separator);
 	assert.equal(cfg.diff.maxLines, 16);
@@ -136,7 +137,7 @@ test("config: partial config keeps other defaults", () => {
 	const cfg = resolveConfig({ footer: { show: { cost: false } } });
 	assert.equal(cfg.footer.show.cost, false);
 	assert.equal(cfg.footer.show.tokens, true);
-	assert.equal(cfg.footer.enabled, true);
+	assert.equal(cfg.footer.enabled, false);
 });
 
 test("config: invalid color tokens are dropped, valid ones kept", () => {

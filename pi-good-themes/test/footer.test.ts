@@ -13,6 +13,7 @@ import {
 	normalizeExtensionStatuses,
 	parseGitNumstat,
 	renderContextBar,
+	renderFooterBorderLabels,
 	thinkingTokenForLevel,
 	wrapStatusItems,
 	type TextMeasure,
@@ -357,4 +358,28 @@ test("layoutFooter handles no model, non-git dir, free model cost, and unnormali
 	for (const line of ultraNarrow) {
 		assert.ok(DEFAULT_MEASURE.visibleWidth(line) <= 10, `line exceeded width 10: ${line}`);
 	}
+});
+
+test("renderFooterBorderLabels maps footer lines onto rounded border corners", () => {
+	const input = {
+		cwd: "/home/alice/Projects/pi-packages",
+		home: "/home/alice",
+		gitBranch: "main",
+		gitStats: { added: 2, removed: 1 },
+		provider: "opencode-go",
+		modelId: "deepseek-v4.1-flash",
+		thinkingLevel: "max",
+		totals: { input: 1_300_000, output: 229_000, cacheRead: 20_000_000, cacheWrite: 0, cost: 0.41 },
+		contextTokens: 76_000,
+		contextWindow: 1_000_000,
+		contextPercent: 7.6,
+		autoCompactEnabled: true,
+		statuses: normalizeExtensionStatuses(new Map([["opencode-go-cache", "opencode-go-cache: enabled"]])),
+	};
+	const labels = renderFooterBorderLabels(input, PLAIN_THEME, resolveConfig({}).footer);
+	assert.match(labels.topLeft, /~\/Projects\/pi-packages \(main\) \+2 -1/);
+	assert.match(labels.topRight, /\(opencode-go\) deepseek-v4\.1-flash • max/);
+	assert.match(labels.bottomLeft, /↑1\.3M ↓229k R20M CH\d+\.\d+% \$0\.410/);
+	assert.match(labels.bottomRight, /7\.6%\/1\.0M \(auto\)/);
+	assert.ok(!labels.topRight.includes("opencode-go-cache"));
 });

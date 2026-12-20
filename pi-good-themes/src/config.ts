@@ -253,7 +253,7 @@ export const DEFAULT_USER_MESSAGE_CONFIG: UserMessageConfig = {
 };
 
 export const DEFAULT_FOOTER_CONFIG: FooterConfig = {
-	enabled: true,
+	enabled: false,
 	layout: "full",
 	show: {
 		cwd: true,

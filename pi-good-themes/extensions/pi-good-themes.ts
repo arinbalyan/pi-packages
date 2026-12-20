@@ -11,11 +11,12 @@ import {
 	layoutFooter,
 	normalizeExtensionStatuses,
 	parseGitNumstat,
+	type FooterRenderInput,
 	type GitDiffStats,
 	type TextMeasure,
 } from "../src/footer.ts";
 import { syncTheme } from "../src/appearance.ts";
-import { registerEditorChrome } from "../src/editor-chrome.ts";
+import { getGitInfo, registerEditorChrome } from "../src/editor-chrome.ts";
 import { registerUserMessageStyling } from "../src/user-message.ts";
 import {
 	renderBashCall,
@@ -59,8 +60,48 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 	let gitRefreshPending = false;
 	let lastRefreshCtx: ExtensionContext | null = null;
 	let config = readConfig();
+	let footerDataState: {
+		getGitBranch(): string | null;
+		getExtensionStatuses(): ReadonlyMap<string, string>;
+	} | null = null;
 
 	const home = homedir();
+
+	function buildFooterInput(ctx: ExtensionContext): FooterRenderInput {
+		const totals = extractSessionTotals(ctx.sessionManager.getBranch());
+		const contextUsage = ctx.getContextUsage();
+		const contextWindow = contextUsage?.contextWindow ?? ctx.model?.contextWindow ?? null;
+		const contextTokens = contextUsage?.tokens ?? null;
+		const contextPercent = contextUsage?.percent ?? null;
+
+		let autoCompactEnabled = true;
+		try {
+			const settings = pi.getSettings() as { compaction?: { enabled?: boolean } } | undefined;
+			autoCompactEnabled = settings?.compaction?.enabled !== false;
+		} catch {
+			autoCompactEnabled = true;
+		}
+
+		const thinkingLevel = ctx.thinkingLevel ?? pi.getThinkingLevel();
+		const statuses = normalizeExtensionStatuses(footerDataState?.getExtensionStatuses() ?? null);
+		const gitBranch = footerDataState?.getGitBranch() ?? getGitInfo(ctx.cwd).branch;
+
+		return {
+			cwd: ctx.cwd,
+			home,
+			gitBranch,
+			gitStats: gitStatsCwd === ctx.cwd ? gitStats : null,
+			provider: ctx.model?.provider ?? null,
+			modelId: ctx.model?.id ?? null,
+			thinkingLevel,
+			totals,
+			contextTokens,
+			contextWindow,
+			contextPercent,
+			autoCompactEnabled,
+			statuses,
+		};
+	}
 
 	function requestFooterRender(): void {
 		if (!disposed) activeTui?.requestRender();
@@ -128,6 +169,11 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 
 		ctx.ui.setFooter((tui, theme, footerData) => {
 			activeTui = tui;
+			const state = {
+				getGitBranch: () => footerData.getGitBranch(),
+				getExtensionStatuses: () => footerData.getExtensionStatuses(),
+			};
+			footerDataState = state;
 			const unsubBranch = footerData.onBranchChange(() => {
 				void refreshGitStats(ctx);
 				tui.requestRender();
@@ -137,44 +183,13 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 				dispose() {
 					unsubBranch();
 					if (activeTui === tui) activeTui = null;
+					if (footerDataState === state) footerDataState = null;
 				},
 				invalidate() {},
 				render(width: number): string[] {
 					if (!config.footer.enabled) return [];
-
-					const totals = extractSessionTotals(ctx.sessionManager.getBranch());
-					const contextUsage = ctx.getContextUsage();
-					const contextWindow = contextUsage?.contextWindow ?? ctx.model?.contextWindow ?? null;
-					const contextTokens = contextUsage?.tokens ?? null;
-					const contextPercent = contextUsage?.percent ?? null;
-
-					let autoCompactEnabled = true;
-					try {
-						const settings = pi.getSettings() as { compaction?: { enabled?: boolean } } | undefined;
-						autoCompactEnabled = settings?.compaction?.enabled !== false;
-					} catch {
-						autoCompactEnabled = true;
-					}
-
-					const thinkingLevel = ctx.thinkingLevel ?? pi.getThinkingLevel();
-					const statuses = normalizeExtensionStatuses(footerData.getExtensionStatuses());
-
 					return layoutFooter(
-						{
-							cwd: ctx.cwd,
-							home,
-							gitBranch: footerData.getGitBranch(),
-							gitStats: gitStatsCwd === ctx.cwd ? gitStats : null,
-							provider: ctx.model?.provider ?? null,
-							modelId: ctx.model?.id ?? null,
-							thinkingLevel,
-							totals,
-							contextTokens,
-							contextWindow,
-							contextPercent,
-							autoCompactEnabled,
-							statuses,
-						},
+						buildFooterInput(ctx),
 						theme,
 						width,
 						TUI_MEASURE,
@@ -251,7 +266,11 @@ export default function piGoodThemes(pi: ExtensionAPI): void {
 		}
 	});
 
-	registerEditorChrome(pi, config.editor, { requestFooterRender });
+	registerEditorChrome(pi, config.editor, {
+		requestFooterRender,
+		getFooterInput: buildFooterInput,
+		getFooterConfig: () => config.footer,
+	});
 	registerUserMessageStyling(pi, config.userMessage);
 
 	pi.on("session_start", async (_event, ctx) => {

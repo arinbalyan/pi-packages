@@ -440,12 +440,14 @@ function statusSeparatorFor(theme: ThemeStyler, config: FooterConfig): string {
 	return theme.fg(config.colors.separator ?? "dim", sep);
 }
 
-function renderFooterLine(
-	tokens: FooterLineToken[],
-	ctx: SegmentContext,
-	width: number,
-): string {
-	const { config, measure } = ctx;
+interface FooterLineParts {
+	left: string;
+	right: string;
+	hasSpacer: boolean;
+}
+
+function footerLineParts(tokens: FooterLineToken[], ctx: SegmentContext): FooterLineParts {
+	const { config } = ctx;
 	const kept: Array<FooterSegmentId | "spacer"> = [];
 	for (const token of tokens) {
 		if (token === "spacer") {
@@ -472,19 +474,64 @@ function renderFooterLine(
 				parts.push(text);
 			}
 		}
-		return parts.join(separator);
+		return parts.join(separatorFor(ctx));
 	};
 	const spacerIndex = kept.indexOf("spacer");
-	const separator = separatorFor(ctx);
-
 	if (spacerIndex >= 0) {
-		const left = renderSequence(kept.slice(0, spacerIndex));
-		const right = renderSequence(kept.slice(spacerIndex + 1));
-		return joinPair(left, right, width, measure);
+		return {
+			left: renderSequence(kept.slice(0, spacerIndex)),
+			right: renderSequence(kept.slice(spacerIndex + 1)),
+			hasSpacer: true,
+		};
 	}
+	return { left: renderSequence(kept), right: "", hasSpacer: false };
+}
 
-	const joined = renderSequence(kept);
-	return measure.truncateToWidth(joined, width);
+function renderFooterLine(
+	tokens: FooterLineToken[],
+	ctx: SegmentContext,
+	width: number,
+): string {
+	const { measure } = ctx;
+	const parts = footerLineParts(tokens, ctx);
+	if (parts.hasSpacer) {
+		return joinPair(parts.left, parts.right, width, measure);
+	}
+	return measure.truncateToWidth(parts.left, width);
+}
+
+export interface FooterBorderLabels {
+	topLeft: string;
+	topRight: string;
+	bottomLeft: string;
+	bottomRight: string;
+}
+
+/**
+ * Format the two footer lines for the rounded editor border: line one fills
+ * the top corners and line two fills the bottom corners. Extension statuses
+ * are not moved into the border.
+ */
+export function renderFooterBorderLabels(
+	input: FooterRenderInput,
+	theme: ThemeStyler,
+	config: FooterConfig = DEFAULT_FOOTER_CONFIG,
+	measure: TextMeasure = DEFAULT_MEASURE,
+): FooterBorderLabels {
+	const ctx: SegmentContext = { input, theme, config, measure };
+	const layoutLines = footerLinesForLayout(config).filter((tokens) => !tokens.includes("statuses"));
+	const labels: FooterBorderLabels = { topLeft: "", topRight: "", bottomLeft: "", bottomRight: "" };
+	const first = layoutLines[0] ? footerLineParts(layoutLines[0], ctx) : undefined;
+	if (first) {
+		labels.topLeft = first.left;
+		labels.topRight = first.hasSpacer ? first.right : "";
+	}
+	const second = layoutLines[1] ? footerLineParts(layoutLines[1], ctx) : undefined;
+	if (second) {
+		labels.bottomLeft = second.left;
+		labels.bottomRight = second.hasSpacer ? second.right : "";
+	}
+	return labels;
 }
 
 export function layoutFooter(

@@ -15,7 +15,12 @@ import {
 	type CommandPaletteItem,
 	type CommandPaletteResult,
 } from "./command-palette.ts";
-import type { EditorChromeConfig } from "./config.ts";
+import type { EditorChromeConfig, FooterConfig } from "./config.ts";
+import {
+	renderFooterBorderLabels,
+	type FooterRenderInput,
+	type ThemeStyler,
+} from "./footer.ts";
 import { thinkingColorFor } from "./thinking.ts";
 
 const MIN_BODY_LINES = 2;
@@ -151,6 +156,8 @@ export class GoodEditor extends CustomEditor {
 		onSelect: (result: CommandPaletteResult) => void,
 	) => void;
 	private readonly paletteEnabled: boolean;
+	private readonly getFooterInput: (ctx: ExtensionContext) => FooterRenderInput;
+	private readonly getFooterConfig: () => FooterConfig;
 
 	constructor(
 		tui: ConstructorParameters<typeof CustomEditor>[0],
@@ -164,6 +171,8 @@ export class GoodEditor extends CustomEditor {
 			onSelect: (result: CommandPaletteResult) => void,
 		) => void,
 		paletteEnabled: boolean,
+		getFooterInput: (ctx: ExtensionContext) => FooterRenderInput,
+		getFooterConfig: () => FooterConfig,
 	) {
 		super(tui, theme, keybindings, { paddingX: 1 });
 		this.getCtx = getCtx;
@@ -171,6 +180,8 @@ export class GoodEditor extends CustomEditor {
 		this.getWorkingState = getWorkingState;
 		this.openCommandPalette = openCommandPalette;
 		this.paletteEnabled = paletteEnabled;
+		this.getFooterInput = getFooterInput;
+		this.getFooterConfig = getFooterConfig;
 	}
 
 	private get ctx(): ExtensionContext {
@@ -225,26 +236,28 @@ export class GoodEditor extends CustomEditor {
 			body.push(" ".repeat(innerWidth));
 		}
 
-		const modelId = this.ctx.model?.id ?? "";
-		const leftTop = formatSessionCost(getSessionCost(this.ctx));
-		const rightTop = formatStatusTopRight({
-			model: modelId ? compactModelId(modelId, Math.max(8, Math.floor(innerWidth * 0.3))) : "",
-			thinking: this.getThinkingLevel(),
-			contextPercent: this.ctx.getContextUsage()?.percent ?? null,
-			fg: (c, t) => this.fg(c, t),
-		});
+		const themeStyler: ThemeStyler = {
+			fg: (token, text) => this.fg(token as ThemeColor, text),
+			bold: (text) => text,
+		};
+		const borderLabels = renderFooterBorderLabels(
+			this.getFooterInput(this.ctx),
+			themeStyler,
+			this.getFooterConfig(),
+			{ visibleWidth, truncateToWidth },
+		);
+
+		const workingLabel = this.getWorkingLabel();
+		const bottomLeft = workingLabel && borderLabels.bottomLeft
+			? `${workingLabel}  ${borderLabels.bottomLeft}`
+			: workingLabel || borderLabels.bottomLeft;
 
 		return [
-			this.borderWithLabels(width, leftTop, rightTop),
+			this.borderWithLabels(width, borderLabels.topLeft, borderLabels.topRight),
 			...body.map((line) => this.wrapBody(line, innerWidth)),
-			this.bottomBorderWithStatus(width, this.getWorkingLabel(), this.getCwdLabel()),
+			this.bottomBorderWithStatus(width, bottomLeft, borderLabels.bottomRight),
 			...this.wrapPopupBlock(popupLines, width),
 		];
-	}
-
-	private getCwdLabel(): string {
-		const git = getGitInfo(this.ctx.cwd);
-		return `${compactPath(this.ctx.cwd)}${git.branch ? ` (${git.branch})` : ""}`;
 	}
 
 	private getWorkingLabel(): string {
@@ -261,11 +274,15 @@ export class GoodEditor extends CustomEditor {
 
 	private bottomBorderWithStatus(width: number, leftLabel: string, rightLabel: string): string {
 		const innerWidth = Math.max(0, width - 2);
-		const left = leftLabel ? ` ${truncateToWidth(leftLabel, Math.max(0, Math.floor(innerWidth * 0.5)), "…")} ` : "";
-		const leftWidth = visibleWidth(left);
-		const right = rightLabel
-			? ` ${this.fg("muted", truncateToWidth(rightLabel, Math.max(0, innerWidth - leftWidth - 2), "…"))} `
+		const rightText = rightLabel
+			? truncateToWidth(rightLabel, Math.max(0, Math.floor(innerWidth * 0.5)), "…")
 			: "";
+		const right = rightText ? ` ${rightText} ` : "";
+		const rightWidth = visibleWidth(right);
+		const leftText = leftLabel
+			? truncateToWidth(leftLabel, Math.max(0, innerWidth - rightWidth - 2), "…")
+			: "";
+		const left = leftText ? ` ${leftText} ` : "";
 		return this.borderRow(width, "╰", "╯", left, right);
 	}
 
@@ -291,10 +308,15 @@ export class GoodEditor extends CustomEditor {
 
 	private borderWithLabels(width: number, leftLabel: string, rightLabel: string): string {
 		const innerWidth = Math.max(0, width - 2);
-		const maxLeft = leftLabel ? Math.max(0, Math.floor(innerWidth * 0.44)) : 0;
-		const maxRight = Math.max(0, innerWidth - maxLeft - 2);
-		const left = leftLabel ? ` ${this.fg("muted", truncateToWidth(leftLabel, Math.max(0, maxLeft - 2), "…"))} ` : "";
-		const right = rightLabel ? ` ${truncateToWidth(rightLabel, Math.max(0, maxRight - 2), "…")} ` : "";
+		const rightText = rightLabel
+			? truncateToWidth(rightLabel, Math.max(0, Math.floor(innerWidth * 0.5)), "…")
+			: "";
+		const right = rightText ? ` ${rightText} ` : "";
+		const rightWidth = visibleWidth(right);
+		const leftText = leftLabel
+			? truncateToWidth(leftLabel, Math.max(0, innerWidth - rightWidth - 2), "…")
+			: "";
+		const left = leftText ? ` ${leftText} ` : "";
 		return this.borderRow(width, "╭", "╮", left, right);
 	}
 
@@ -322,6 +344,8 @@ export function getCommandPaletteItems(pi: ExtensionAPI): CommandPaletteItem[] {
 
 export interface EditorChromeHooks {
 	requestFooterRender: () => void;
+	getFooterInput: (ctx: ExtensionContext) => FooterRenderInput;
+	getFooterConfig: () => FooterConfig;
 }
 
 /**
@@ -428,6 +452,8 @@ export function registerEditorChrome(
 				}),
 				openCommandPalette,
 				config.commandPalette,
+				hooks.getFooterInput,
+				hooks.getFooterConfig,
 			);
 		});
 
