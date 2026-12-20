@@ -306,30 +306,57 @@ export function renderLsResult(
 // bash
 // ---------------------------------------------------------------------------
 
-function buildBashCallText(
+function wrapBashLine(line: string, width: number): string[] {
+	if (!line) return [""];
+	const maxWidth = Math.max(1, Math.floor(width));
+	const chars = Array.from(line);
+	if (chars.length <= maxWidth) return [line];
+	const wrapped: string[] = [];
+	for (let i = 0; i < chars.length; i += maxWidth) {
+		wrapped.push(chars.slice(i, i + maxWidth).join(""));
+	}
+	return wrapped;
+}
+
+function buildBashCallLines(
 	command: string,
 	timeout: number | undefined,
 	theme: ToolRenderTheme,
 	spinnerFrame: string | undefined,
 	elapsedMs: number | undefined,
-): string {
-	const trimmed = command.trim();
-	const lines = trimmed ? trimmed.split(/\r?\n/) : [];
-	const firstLine = lines[0]?.trim() ?? "";
-	const extraLines = Math.max(0, lines.length - 1);
-	// A tool header must be one physical line; embedded newlines corrupt the
-	// TUI layout and leave orphaned fragments above the prompt.
-	const safeCommand = !firstLine
-		? "..."
-		: extraLines > 0
-			? `${firstLine} … (+${extraLines} line${extraLines === 1 ? "" : "s"})`
-			: firstLine;
+	width: number,
+): string[] {
+	const trimmed = command.replace(/\r\n?/g, "\n").trim();
+	const sourceLines = trimmed ? trimmed.split("\n") : ["..."];
 	const spinnerPrefix = spinnerFrame ? theme.fg("warning", `${spinnerFrame} `) : "";
+	const prompt = `${spinnerPrefix}${theme.fg("toolTitle", theme.bold("$"))} `;
+	const indent = "  ";
+	const promptWidth = DEFAULT_MEASURE.visibleWidth(prompt);
+	const firstAvailable = Math.max(1, width - promptWidth);
+	const continuationAvailable = Math.max(1, width - indent.length);
+	const lines: string[] = [];
+	sourceLines.forEach((sourceLine, lineIndex) => {
+		const expanded = sourceLine.replace(/\t/g, "    ");
+		const available = lineIndex === 0 ? firstAvailable : continuationAvailable;
+		const chunks = wrapBashLine(expanded, available);
+		chunks.forEach((chunk, chunkIndex) => {
+			const prefix = lineIndex === 0 && chunkIndex === 0 ? prompt : indent;
+			lines.push(`${prefix}${theme.fg("accent", chunk)}`);
+		});
+	});
 	const timeoutSuffix = typeof timeout === "number" ? theme.fg("muted", ` (timeout ${timeout}s)`) : "";
 	const elapsedSuffix =
 		spinnerFrame && elapsedMs !== undefined ? theme.fg("muted", ` · ${formatElapsed(elapsedMs)}`) : "";
-	const prompt = theme.fg("toolTitle", theme.bold("$"));
-	return `${spinnerPrefix}${prompt} ${theme.fg("accent", safeCommand)}${timeoutSuffix}${elapsedSuffix}`;
+	const suffix = `${timeoutSuffix}${elapsedSuffix}`;
+	if (suffix) {
+		const last = lines.length - 1;
+		if (DEFAULT_MEASURE.visibleWidth(lines[last] + suffix) <= width) {
+			lines[last] += suffix;
+		} else {
+			lines.push(`${indent}${suffix}`);
+		}
+	}
+	return lines;
 }
 
 export function renderBashCall(
@@ -359,9 +386,9 @@ export function renderBashCall(
 	const elapsedMs =
 		shouldSpin && spinnerState?.startedAt !== undefined ? Date.now() - spinnerState.startedAt : undefined;
 
-	return createLineComponent(() => [
-		buildBashCallText(command, timeout, theme, spinnerFrame, elapsedMs),
-	]);
+	return createLineComponent((width) =>
+		buildBashCallLines(command, timeout, theme, spinnerFrame, elapsedMs, width),
+	);
 }
 
 export function renderBashResult(

@@ -1,5 +1,10 @@
 # Changelog
 
+## [0.2.4] - 2026-12-20
+
+### Fixed
+- Bash tool headers now wrap long commands to the available width and show the entire multiline command instead of truncating to the first line plus `… (+N lines)`.
+
 ## [0.2.3] - 2026-12-20
 
 ### Changed
