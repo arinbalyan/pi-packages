@@ -6,22 +6,24 @@ A monorepo of [pi coding agent](https://pi.dev) packages. Every package can be i
 
 | Package | Description | Install |
 |---|---|---|
-| [`pi-permission-system`](./pi-permission-system) | Codex-inspired permission modes: full access, ask every time, auto-review with pi's own model | `pi install git:github.com/arinbalyan/pi-packages@pi-permission-system` |
+| [`pi-permission-system`](./pi-permission-system) | Codex-inspired permission modes: full access, ask every time, auto-review with pi's own model | `pi install git:github.com/arinbalyan/pi-packages@pkg-pi-permission-system` |
 
 ## How single-package installs work
 
 Pi installs a git package from the repository root, so each package here lives on its own branch where the package files sit at the root:
 
 ```text
-main                  -> monorepo source (all packages in folders)
-pi-permission-system  -> contents of pi-permission-system/ at the root
-<future package>      -> contents of <future package>/ at the root
+main                       -> monorepo source (all packages in folders)
+pkg-pi-permission-system   -> contents of pi-permission-system/ at the root
+pkg-<future package>       -> contents of <future package>/ at the root
 ```
+
+The `pkg-` prefix keeps the branch name from colliding with the same-named folder on `main` (`git checkout` refuses an ambiguous path/branch name).
 
 Install one package with the branch ref:
 
 ```sh
-pi install git:github.com/arinbalyan/pi-packages@pi-permission-system
+pi install git:github.com/arinbalyan/pi-packages@pkg-pi-permission-system
 ```
 
 Tags and commits work in place of the branch name too (`@<ref>`), so you can pin a version later.
@@ -42,7 +44,7 @@ With no arguments the script publishes every package folder that has a `package.
 scripts/publish-package.sh
 ```
 
-Install instructions become `pi install git:github.com/arinbalyan/pi-packages@pi-<name>`.
+Install instructions become `pi install git:github.com/arinbalyan/pi-packages@pkg-pi-<name>`.
 
 ## Development
 

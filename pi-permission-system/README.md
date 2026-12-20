@@ -13,7 +13,7 @@ Codex-inspired permission modes for the [pi coding agent](https://pi.dev): every
 From GitHub (single package branch of the monorepo):
 
 ```sh
-pi install git:github.com/arinbalyan/pi-packages@pi-permission-system
+pi install git:github.com/arinbalyan/pi-packages@pkg-pi-permission-system
 ```
 
 Or from a local checkout:
@@ -95,4 +95,4 @@ If the reviewer model is missing, unauthenticated, errors, times out, or returns
 node --test test/*.test.ts
 ```
 
-The package lives in `pi-permission-system/` inside the monorepo. `scripts/publish-package.sh pi-permission-system` pushes its contents to the `pi-permission-system` branch, which is what the `git:` install above checks out.
+The package lives in `pi-permission-system/` inside the monorepo. `scripts/publish-package.sh pi-permission-system` pushes its contents to the `pkg-pi-permission-system` branch, which is what the `git:` install above checks out.

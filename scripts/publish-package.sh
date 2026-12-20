@@ -2,12 +2,15 @@
 # Publish each package in this monorepo to its own branch, with the package at
 # the branch root, so it can be installed with:
 #
-#   pi install git:github.com/arinbalyan/pi-packages@<package-dir>
+#   pi install git:github.com/arinbalyan/pi-packages@pkg-<package-dir>
+#
+# The branch is prefixed with pkg- so it never collides with the same-named
+# folder on main (git checkout refuses an ambiguous path/branch name).
 #
 # Usage:
-#   scripts/publish-package.sh                 # publish every pi-*/ package
+#   scripts/publish-package.sh                 # publish every package folder
 #   scripts/publish-package.sh pi-permission-system
-#   scripts/publish-package.sh pi-foo bar-baz   # extra args = branch names
+#   scripts/publish-package.sh pi-foo pi-bar
 set -euo pipefail
 
 repo_root=$(git rev-parse --show-toplevel)
@@ -33,7 +36,7 @@ for pkg in "${packages[@]}"; do
 		exit 1
 	fi
 
-	branch=$(basename "$pkg")
+	branch="pkg-$(basename "$pkg")"
 	sha=$(git subtree split --prefix="$pkg")
 	git branch -f "$branch" "$sha"
 	git push --force origin "$branch"
