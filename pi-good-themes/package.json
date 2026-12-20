@@ -1,0 +1,34 @@
+{
+	"name": "pi-good-themes",
+	"version": "0.1.0",
+	"description": "Curated dark and light themes for the pi coding agent with a responsive footer and amp-style edit/write diffs.",
+	"license": "MIT",
+	"type": "module",
+	"keywords": [
+		"pi-package",
+		"pi",
+		"themes",
+		"footer",
+		"diff",
+		"tui"
+	],
+	"pi": {
+		"extensions": [
+			"./extensions/pi-good-themes.ts"
+		],
+		"skills": [
+			"./skills"
+		],
+		"themes": [
+			"./themes"
+		]
+	},
+	"peerDependencies": {
+		"@earendil-works/pi-ai": "*",
+		"@earendil-works/pi-coding-agent": "*",
+		"@earendil-works/pi-tui": "*"
+	},
+	"scripts": {
+		"test": "node --test test/*.test.ts"
+	}
+}
