@@ -21,6 +21,7 @@ export interface DiffThemeStyler {
 	bg(token: string, text: string): string;
 	bold(text: string): string;
 	style?(text: string, opts: { fg?: string; bg?: string; bold?: boolean; italic?: boolean }): string;
+	getBgAnsi?(token: string): string;
 }
 
 export interface RenderDiffOptions {
@@ -441,14 +442,31 @@ export function computeInlineDiff(oldText: string, newText: string): InlineDiff 
 // Row rendering
 // ---------------------------------------------------------------------------
 
+const ANSI_CSI_RE = /\x1b\[[0-?]*[ -/]*[@-~]/g;
+
+function stripAnsi(text: string): string {
+	return text.replace(ANSI_CSI_RE, "");
+}
+
+function truncatePlain(text: string, width: number, measure: TextMeasure): string {
+	return stripAnsi(measure.truncateToWidth(stripAnsi(text), width));
+}
+
 function paint(
 	theme: DiffThemeStyler,
 	text: string,
 	fgToken: string,
 	bgToken: string | undefined,
 	bold: boolean,
+	keepBackground = false,
 ): string {
 	if (!text) return text;
+	if (keepBackground && bgToken) {
+		if (typeof theme.style === "function") {
+			return theme.style(text, { fg: fgToken, bold });
+		}
+		return bold ? theme.fg(fgToken, theme.bold(text)) : theme.fg(fgToken, text);
+	}
 	if (bgToken && typeof theme.style === "function") {
 		return theme.style(text, { fg: fgToken, bg: bgToken, bold });
 	}
@@ -471,13 +489,14 @@ function clipSpans(spans: InlineSpan[], budget: number, measure: TextMeasure): I
 	let remaining = budget;
 	for (const span of spans) {
 		if (remaining <= 0) break;
-		const width = measure.visibleWidth(span.text);
+		const plain = stripAnsi(span.text);
+		const width = measure.visibleWidth(plain);
 		if (width <= remaining) {
-			pushSpan(out, span.text, span.changed);
+			pushSpan(out, plain, span.changed);
 			remaining -= width;
 			continue;
 		}
-		const clipped = measure.truncateToWidth(span.text, remaining);
+		const clipped = truncatePlain(plain, remaining, measure);
 		pushSpan(out, clipped, span.changed);
 		remaining = 0;
 	}
@@ -520,16 +539,16 @@ export function renderDiffLines(
 		const entry = visible[index];
 
 		if (entry.kind === "hunk") {
-			rendered.push(theme.fg(colors.hunkFg ?? "accent", measure.truncateToWidth(expandTabs(entry.text, tabWidth), safeWidth)));
+			rendered.push(theme.fg(colors.hunkFg ?? "accent", truncatePlain(expandTabs(entry.text, tabWidth), safeWidth, measure)));
 			continue;
 		}
 		if (entry.kind === "meta") {
-			rendered.push(theme.fg(colors.metaFg ?? "muted", measure.truncateToWidth(expandTabs(entry.text, tabWidth), safeWidth)));
+			rendered.push(theme.fg(colors.metaFg ?? "muted", truncatePlain(expandTabs(entry.text, tabWidth), safeWidth, measure)));
 			continue;
 		}
 		if (entry.kind === "ellipsis") {
 			const gutter = gutterW > 0 ? `${" ".repeat(gutterW)} │ ` : "";
-			rendered.push(theme.fg("dim", measure.truncateToWidth(`${gutter}⋯`, safeWidth)));
+			rendered.push(theme.fg("dim", truncatePlain(`${gutter}⋯`, safeWidth, measure)));
 			continue;
 		}
 
@@ -567,20 +586,25 @@ export function renderDiffLines(
 				: computeInlineDiff(expandTabs(partner.text, tabWidth), rawCode).newSpans;
 			spans = clipSpans(inline, codeBudget, measure);
 		} else {
-			spans = [{ text: measure.truncateToWidth(rawCode, codeBudget), changed: false }];
+			spans = [{ text: truncatePlain(rawCode, codeBudget, measure), changed: false }];
 		}
 
 		const codeWidth = spans.reduce((sum, span) => sum + measure.visibleWidth(span.text), 0);
 		const usedWidth = prefixWidth + codeWidth;
 		const padWidth = fullWidth ? Math.max(0, safeWidth - usedWidth) : 0;
 
+		// Keep the background open across the row so the enclosing tool Box
+		// colors its right padding and truncation ellipsis too. A reset here
+		// leaves ragged dark gaps at the right edge.
+		const keepBackground = Boolean(rowBg && typeof theme.getBgAnsi === "function");
 		const lineNumberFg = colors.lineNumberFg ?? "dim";
-		let row = paint(theme, numStr, lineNumberFg, rowBg, false);
+		let row = keepBackground && rowBg ? theme.getBgAnsi!(rowBg) : "";
+		row += paint(theme, numStr, lineNumberFg, rowBg, false, keepBackground);
 		if (gutterText) {
 			const gutterFg = gutterStyle === "bar" && (isAdd || isRemove) ? rowFg : lineNumberFg;
-			row += paint(theme, gutterText, gutterFg, rowBg, false);
+			row += paint(theme, gutterText, gutterFg, rowBg, false, keepBackground);
 		}
-		row += paint(theme, sign, rowFg, rowBg, isAdd || isRemove);
+		row += paint(theme, sign, rowFg, rowBg, isAdd || isRemove, keepBackground);
 
 		for (const span of spans) {
 			if (span.changed) {
@@ -590,13 +614,13 @@ export function renderDiffLines(
 						? colors.inlineRemovedFg ?? rowFg
 						: rowFg;
 				const useBold = emphasis !== "none";
-				row += paint(theme, span.text, emphasisFg, rowBg, useBold);
+				row += paint(theme, span.text, emphasisFg, rowBg, useBold, keepBackground);
 			} else {
-				row += paint(theme, span.text, isAdd || isRemove ? "text" : rowFg, rowBg, false);
+				row += paint(theme, span.text, isAdd || isRemove ? "text" : rowFg, rowBg, false, keepBackground);
 			}
 		}
 		if (padWidth > 0) {
-			row += paint(theme, " ".repeat(padWidth), "text", rowBg, false);
+			row += keepBackground ? " ".repeat(padWidth) : paint(theme, " ".repeat(padWidth), "text", rowBg, false);
 		}
 		rendered.push(measure.truncateToWidth(row, safeWidth));
 	}
