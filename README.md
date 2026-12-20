@@ -7,7 +7,7 @@ A monorepo of [pi coding agent](https://pi.dev) packages. Every package can be i
 | Package | Description | Install |
 |---|---|---|
 | [`@arinbalyan/pi-permission-system`](./pi-permission-system) | Codex-inspired permission modes: full access, ask every time, auto-review with pi's own model | `pi install npm:@arinbalyan/pi-permission-system` |
-| [`@arinbalyan/pi-good-themes`](./pi-good-themes) | Curated dark/light themes, auto appearance switching, editor chrome, command palette, compact tool rendering, configurable footer, and pristine inline diffs | `pi install npm:@arinbalyan/pi-good-themes` |
+| [`@arinbalyan/pi-good-themes`](./pi-good-themes) | Curated dark/light themes, auto appearance switching, editor chrome, command palette, compact tool rendering, configurable footer, and pristine inline diffs | `pi install npm:@arinbalyan/pi-good-themes`       |
 
 ## Install
 
@@ -42,9 +42,9 @@ The `pkg-` prefix keeps the branch name from colliding with the same-named folde
 
 ## Adding a package
 
-1. Create `pi-<name>/` with its own `package.json` (include `"keywords": ["pi-package"]` and a `pi` manifest or conventional `extensions/`, `skills/`, `prompts/`, `themes/` folders).
-2. Commit it on `main`.
-3. Publish its branch:
+1. Create `pi-<name>/` with its own `package.json` (include `"keywords": ["pi-package"]`, a scoped `name`, a `version`, and a `pi` manifest or conventional `extensions/`, `skills/`, `prompts/`, `themes/` folders).
+2. Commit and push to `main`. The npm workflow picks up changed and newly added packages automatically.
+3. Optionally publish its git branch:
 
 ```sh
 scripts/publish-package.sh pi-<name>
@@ -56,7 +56,21 @@ With no arguments the script publishes every package folder that has a `package.
 scripts/publish-package.sh
 ```
 
-Publish the npm package with `cd pi-<name> && npm publish` (uses `publishConfig.access: "public"`), and optionally publish the git branch with `scripts/publish-package.sh pi-<name>`.
+## Automatic npm publishing
+
+Pushing to `main` runs [`.github/workflows/publish-npm.yml`](./.github/workflows/publish-npm.yml):
+
+1. Finds top-level folders with a `package.json` whose files changed in the push.
+2. Runs `npm test --if-present` in each changed package.
+3. Skips any package whose `package.json` version is already published on npm.
+4. Publishes new versions with provenance using the `NPM_TOKEN` repository secret (or npm trusted publishing via OIDC if `NPM_TOKEN` is not set).
+
+Rules:
+
+- Bump `version` in the package's `package.json` before pushing; otherwise the workflow tests it and skips publishing.
+- New top-level package folders are detected automatically once their `package.json` has a scoped `name` and `version`.
+- The `NPM_TOKEN` secret must be a granular npm token with publish access and 2FA bypass enabled.
+- Run a publish manually with **Actions → Publish npm packages → Run workflow**.
 
 ## Development
 
