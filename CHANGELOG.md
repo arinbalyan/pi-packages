@@ -1,10 +1,20 @@
 # Changelog
 
-## [0.1.0] - 2026-12-20
+## [0.2.0] - 2026-12-20
 
 ### Added
-- Six original themes selectable in `/settings` > Theme: `midnight-slate`, `tokyo-dusk`, `ember-noir`, `forest-terminal` (dark) and `daylight-paper`, `frost-alabaster` (light).
-- Custom responsive footer preserving provider/model, thinking effort (colored by the active theme's thinking tokens), home-abbreviated project path, git branch, live working-tree diff stats (`+N -M`), token/cache/hit-rate/cost metrics (`↑`, `↓`, `R`, `CH`, `$`), context usage bar and compaction mode, and all live extension statuses rendered dynamically in the order pi provides.
-- Amp-style theme-aware unified diff renderers for built-in `edit` and `write` tools using `pi.registerToolRenderer()` without altering tool execution.
-- `pi-good-themes` skill covering selecting, pairing (`light/dark`), customizing, and validating themes.
-- Automated `node --test` unit tests for footer formatting, diff parsing/rendering, and theme schema validation.
+- Ported the complete amp-themes UI suite (MIT, Copyright (c) 2026 Frank) under neutral `pi-good-themes` naming. See `NOTICE` for attribution.
+- `good-dark` and `good-light` themes with automatic appearance switching. The extension manages only those two themes, never overrides an explicitly chosen theme, and follows `PI_GOOD_THEMES_APPEARANCE=dark|light` when set.
+- Rounded editor chrome with session cost top-left, `model · thinking · context%` top-right, and working status plus `cwd (branch)` on the bottom border, including live Waiting/Thinking/Streaming/Using tools states.
+- Command palette overlay (opened with `/`) with built-in and discovered commands, fuzzy filtering, paging, and insert/submit actions.
+- Compact user message styling with thinking-level color sync.
+- Self-authored tool renderers for `read`, `grep`, `find`, `ls`, `bash`, `edit`, and `write`: compact headers, collapsed previews with expand hints, a bash live spinner and elapsed time, and per-tool truncation notices.
+- JSON configuration at `<agent-dir>/pi-good-themes.json` covering appearance, editor, user messages, tool previews, footer, and diff options. Missing, malformed, or wrongly typed values fall back to defaults.
+
+### Changed
+- Footer layout is now configurable: `full`/`compact`/`minimal` presets or explicit segment lines with a `spacer`, per-segment toggles, custom separators, context bar glyphs, compaction labels, and theme-token color overrides. The default matches the previous three-line look.
+- Diff rendering pairs related removed/added lines and emphasises word-level changes, with full-width tinted rows, selectable gutter styles, optional line numbers, and configurable row backgrounds and limits.
+- `edit`/`write` results now share the enhanced diff engine and read their collapse limits from configuration.
+
+### Fixed
+- Extension statuses in the footer remain dynamic and are never filtered or hardcoded by name.

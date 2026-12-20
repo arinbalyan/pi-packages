@@ -1,7 +1,7 @@
 {
 	"name": "pi-good-themes",
-	"version": "0.1.0",
-	"description": "Curated dark and light themes for the pi coding agent with a responsive footer and amp-style edit/write diffs.",
+	"version": "0.2.0",
+	"description": "Curated dark and light themes, auto appearance switching, editor chrome, command palette, compact tool rendering, a configurable footer, and pristine inline diffs for the pi coding agent.",
 	"license": "MIT",
 	"type": "module",
 	"keywords": [
@@ -10,6 +10,9 @@
 		"themes",
 		"footer",
 		"diff",
+		"editor",
+		"command-palette",
+		"tool-rendering",
 		"tui"
 	],
 	"pi": {

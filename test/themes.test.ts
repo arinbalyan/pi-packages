@@ -159,7 +159,7 @@ test("all shipped themes conform to pi's strict theme schema and cover dark and 
 
 	assert.ok(appearances.has("dark"), "must ship at least one dark theme");
 	assert.ok(appearances.has("light"), "must ship at least one light theme");
-	assert.equal(files.length, 6);
+	assert.ok(files.length >= 6, `expected at least 6 themes, found ${files.length}`);
 	assert.ok(join("themes", files[0]).endsWith(".json"));
 });
 
@@ -257,9 +257,21 @@ function okhslToLinearRgb(hDeg: number, sPct: number, lPct: number): [number, nu
 	return [Math.max(0, Math.min(1, out[0])), Math.max(0, Math.min(1, out[1])), Math.max(0, Math.min(1, out[2]))];
 }
 
+function hexToLinearSrgb(value: string): [number, number, number] | null {
+	const match = value.match(/^#([0-9a-fA-F]{6})$/);
+	if (!match) return null;
+	const channel = (start: number) => {
+		const s = Number.parseInt(match[1].slice(start, start + 2), 16) / 255;
+		return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+	};
+	return [channel(0), channel(2), channel(4)];
+}
+
 function resolveOkhsl(value: string, vars: Record<string, string>): [number, number, number] {
 	let cur = value;
 	while (Object.hasOwn(vars, cur)) cur = vars[cur];
+	const hex = hexToLinearSrgb(cur);
+	if (hex) return hex;
 	const match = cur.match(/^okhsl\(\s*(\d+(?:\.\d+)?)\s+(\d+(?:\.\d+)?)%\s+(\d+(?:\.\d+)?)%\s*\)$/);
 	assert.ok(match, `expected okhsl color, got "${cur}"`);
 	return okhslToLinearRgb(Number(match[1]), Number(match[2]), Number(match[3]));

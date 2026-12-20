@@ -1,5 +1,6 @@
 import type { TextMeasure } from "./footer.ts";
 import { DEFAULT_MEASURE } from "./footer.ts";
+import type { DiffColorOverrides, DiffGutterStyle, DiffInlineEmphasis } from "./config.ts";
 
 export type DiffLineKind = "meta" | "hunk" | "context" | "add" | "remove" | "ellipsis";
 
@@ -25,6 +26,14 @@ export interface DiffThemeStyler {
 export interface RenderDiffOptions {
 	maxLines?: number;
 	tabWidth?: number;
+	inlineChanges?: boolean;
+	pairChanges?: boolean;
+	lineNumbers?: boolean;
+	rowBackgrounds?: boolean;
+	gutter?: DiffGutterStyle;
+	fullWidthBackground?: boolean;
+	showStats?: boolean;
+	colors?: DiffColorOverrides;
 }
 
 export interface RenderedDiff {
@@ -33,9 +42,26 @@ export interface RenderedDiff {
 	stats: DiffStats;
 }
 
+/** A slice of one line that either changed or stayed the same. */
+export interface InlineSpan {
+	text: string;
+	changed: boolean;
+}
+
+export interface InlineDiff {
+	oldSpans: InlineSpan[];
+	newSpans: InlineSpan[];
+}
+
 const HUNK_HEADER_RE = /^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@(.*)$/;
 const PI_NUMBERED_DIFF_RE = /^([+\-\s])\s*(\d+)\s?(.*)$/;
 const PI_ELLIPSIS_RE = /^\s*\.{3}\s*$/;
+const TOKEN_RE = /\s+|\w+|[^\s\w]+/g;
+
+/** Lines must share at least this much structure before they are paired. */
+const PAIR_SIMILARITY_THRESHOLD = 0.4;
+/** Cap for the token LCS table so pathological lines never stall rendering. */
+const LCS_CELL_LIMIT = 40_000;
 
 export function shortenDisplayPath(filePath: string, cwd?: string, home?: string): string {
 	if (!filePath) return "...";
@@ -226,13 +252,203 @@ export function formatDiffStats(stats: DiffStats, theme: Pick<DiffThemeStyler, "
 	return parts.join(" ");
 }
 
-function paintRow(
+// ---------------------------------------------------------------------------
+// Inline diff and pairing
+// ---------------------------------------------------------------------------
+
+function tokenize(text: string): string[] {
+	return text.match(TOKEN_RE) ?? [];
+}
+
+/**
+ * Similarity between two lines in the range 0..1.
+ *
+ * Combines the shared character prefix/suffix with the Dice coefficient of the
+ * word tokens. Both signals are cheap and deterministic, and unrelated lines
+ * (different words, no shared prefix) score near zero.
+ */
+export function similarityScore(a: string, b: string): number {
+	if (a === b) return 1;
+	if (!a || !b) return 0;
+
+	const charsA = Array.from(a);
+	const charsB = Array.from(b);
+	let prefix = 0;
+	while (prefix < charsA.length && prefix < charsB.length && charsA[prefix] === charsB[prefix]) prefix++;
+	let suffix = 0;
+	while (
+		suffix < charsA.length - prefix &&
+		suffix < charsB.length - prefix &&
+		charsA[charsA.length - 1 - suffix] === charsB[charsB.length - 1 - suffix]
+	) {
+		suffix++;
+	}
+	const charScore = (prefix + suffix) / Math.max(charsA.length, charsB.length);
+
+	const tokensA = new Set(tokenize(a).filter((token) => token.trim().length > 0));
+	const tokensB = new Set(tokenize(b).filter((token) => token.trim().length > 0));
+	let shared = 0;
+	for (const token of tokensA) {
+		if (tokensB.has(token)) shared++;
+	}
+	const dice = tokensA.size + tokensB.size > 0 ? (2 * shared) / (tokensA.size + tokensB.size) : 0;
+
+	return Math.min(1, Math.max(charScore, dice));
+}
+
+/**
+ * Pair removed lines with related added lines inside each change block.
+ *
+ * Returns a map from a line index to its partner's index (both directions are
+ * recorded). Unrelated lines stay unpaired so they render as plain rows.
+ */
+export function pairChangeBlocks(lines: DiffLine[]): Map<number, number> {
+	const pairs = new Map<number, number>();
+	let runStart = 0;
+
+	const flushRun = (end: number): void => {
+		const removed: number[] = [];
+		const added: number[] = [];
+		for (let i = runStart; i < end; i++) {
+			if (lines[i].kind === "remove") removed.push(i);
+			else if (lines[i].kind === "add") added.push(i);
+		}
+		if (removed.length === 0 || added.length === 0) return;
+
+		const usedAdded = new Set<number>();
+		for (const removeIndex of removed) {
+			let bestIndex = -1;
+			let bestScore = PAIR_SIMILARITY_THRESHOLD;
+			for (const addIndex of added) {
+				if (usedAdded.has(addIndex)) continue;
+				const score = similarityScore(lines[removeIndex].text, lines[addIndex].text);
+				if (score > bestScore) {
+					bestScore = score;
+					bestIndex = addIndex;
+				}
+			}
+			if (bestIndex >= 0) {
+				usedAdded.add(bestIndex);
+				pairs.set(removeIndex, bestIndex);
+				pairs.set(bestIndex, removeIndex);
+			}
+		}
+	};
+
+	for (let i = 0; i < lines.length; i++) {
+		const kind = lines[i].kind;
+		const inRun = kind === "remove" || kind === "add";
+		if (inRun) continue;
+		if (runStart < i) flushRun(i);
+		runStart = i + 1;
+	}
+	if (runStart < lines.length) flushRun(lines.length);
+
+	return pairs;
+}
+
+function pushSpan(spans: InlineSpan[], text: string, changed: boolean): void {
+	if (!text) return;
+	const last = spans[spans.length - 1];
+	if (last && last.changed === changed) {
+		last.text += text;
+	} else {
+		spans.push({ text, changed });
+	}
+}
+
+function lcsTokenPairs(a: string[], b: string[]): Array<[number, number]> {
+	if (a.length * b.length > LCS_CELL_LIMIT) return [];
+	const width = b.length + 1;
+	const table = new Uint32Array((a.length + 1) * width);
+	for (let i = a.length - 1; i >= 0; i--) {
+		for (let j = b.length - 1; j >= 0; j--) {
+			table[i * width + j] =
+				a[i] === b[j]
+					? table[(i + 1) * width + (j + 1)] + 1
+					: Math.max(table[(i + 1) * width + j], table[i * width + (j + 1)]);
+		}
+	}
+	const pairs: Array<[number, number]> = [];
+	let i = 0;
+	let j = 0;
+	while (i < a.length && j < b.length) {
+		if (a[i] === b[j]) {
+			pairs.push([i, j]);
+			i++;
+			j++;
+		} else if (table[(i + 1) * width + j] >= table[i * width + (j + 1)]) {
+			i++;
+		} else {
+			j++;
+		}
+	}
+	return pairs;
+}
+
+/**
+ * Word-level inline diff between an old and a new line.
+ *
+ * Tokens shared by both lines keep the normal row styling. Everything else is
+ * marked changed so the renderer can emphasise it. Common leading/trailing
+ * tokens are always preserved even when the LCS table is too large.
+ */
+export function computeInlineDiff(oldText: string, newText: string): InlineDiff {
+	const oldTokens = tokenize(oldText);
+	const newTokens = tokenize(newText);
+
+	let prefix = 0;
+	while (
+		prefix < oldTokens.length &&
+		prefix < newTokens.length &&
+		oldTokens[prefix] === newTokens[prefix]
+	) {
+		prefix++;
+	}
+	let suffix = 0;
+	while (
+		suffix < oldTokens.length - prefix &&
+		suffix < newTokens.length - prefix &&
+		oldTokens[oldTokens.length - 1 - suffix] === newTokens[newTokens.length - 1 - suffix]
+	) {
+		suffix++;
+	}
+
+	const oldMiddle = oldTokens.slice(prefix, oldTokens.length - suffix);
+	const newMiddle = newTokens.slice(prefix, newTokens.length - suffix);
+	const matched = lcsTokenPairs(oldMiddle, newMiddle);
+	const oldMatched = new Set(matched.map(([i]) => i));
+	const newMatched = new Set(matched.map(([, j]) => j));
+
+	const oldSpans: InlineSpan[] = [];
+	const newSpans: InlineSpan[] = [];
+
+	for (const token of oldTokens.slice(0, prefix)) pushSpan(oldSpans, token, false);
+	for (const token of newTokens.slice(0, prefix)) pushSpan(newSpans, token, false);
+
+	for (let i = 0; i < oldMiddle.length; i++) pushSpan(oldSpans, oldMiddle[i], !oldMatched.has(i));
+	for (let j = 0; j < newMiddle.length; j++) pushSpan(newSpans, newMiddle[j], !newMatched.has(j));
+
+	const oldSuffix = oldTokens.slice(oldTokens.length - suffix);
+	const newSuffix = newTokens.slice(newTokens.length - suffix);
+	for (const token of oldSuffix) pushSpan(oldSpans, token, false);
+	for (const token of newSuffix) pushSpan(newSpans, token, false);
+
+	return { oldSpans, newSpans };
+}
+
+// ---------------------------------------------------------------------------
+// Row rendering
+// ---------------------------------------------------------------------------
+
+function paint(
 	theme: DiffThemeStyler,
 	text: string,
 	fgToken: string,
-	bgToken?: string,
-	bold?: boolean,
+	bgToken: string | undefined,
+	bold: boolean,
 ): string {
+	if (!text) return text;
 	if (bgToken && typeof theme.style === "function") {
 		return theme.style(text, { fg: fgToken, bg: bgToken, bold });
 	}
@@ -249,6 +465,25 @@ function computeGutterWidth(lines: DiffLine[]): number {
 	return maxNum > 0 ? Math.max(2, String(maxNum).length) : 0;
 }
 
+function clipSpans(spans: InlineSpan[], budget: number, measure: TextMeasure): InlineSpan[] {
+	if (budget <= 0) return [];
+	const out: InlineSpan[] = [];
+	let remaining = budget;
+	for (const span of spans) {
+		if (remaining <= 0) break;
+		const width = measure.visibleWidth(span.text);
+		if (width <= remaining) {
+			pushSpan(out, span.text, span.changed);
+			remaining -= width;
+			continue;
+		}
+		const clipped = measure.truncateToWidth(span.text, remaining);
+		pushSpan(out, clipped, span.changed);
+		remaining = 0;
+	}
+	return out;
+}
+
 export function renderDiffLines(
 	lines: DiffLine[],
 	theme: DiffThemeStyler,
@@ -257,25 +492,39 @@ export function renderDiffLines(
 	measure: TextMeasure = DEFAULT_MEASURE,
 ): RenderedDiff {
 	const stats = countDiffStats(lines);
-	const safeWidth = Math.max(1, Math.floor(width));
+	const safeWidth = Math.max(0, Math.floor(width));
 	if (lines.length === 0) return { lines: [], hiddenCount: 0, stats };
 
 	const maxLines = Math.max(1, options.maxLines ?? 16);
-	const tabWidth = options.tabWidth ?? 2;
+	const tabWidth = Math.max(1, options.tabWidth ?? 2);
+	const inlineChanges = options.inlineChanges ?? true;
+	const pairChanges = options.pairChanges ?? true;
+	const lineNumbers = options.lineNumbers ?? true;
+	const rowBackgrounds = options.rowBackgrounds ?? true;
+	const gutterStyle = options.gutter ?? "pipe";
+	const fullWidth = options.fullWidthBackground ?? true;
+	const colors = options.colors ?? {};
+	const emphasis: DiffInlineEmphasis = colors.inlineEmphasis ?? "bold";
+
 	const visible = lines.slice(0, maxLines);
 	const hiddenCount = Math.max(0, lines.length - visible.length);
-	const gutterW = computeGutterWidth(lines);
+	const gutterW = lineNumbers ? computeGutterWidth(lines) : 0;
+	const pairs = pairChanges ? pairChangeBlocks(lines) : new Map<number, number>();
+
+	if (safeWidth === 0) {
+		return { lines: visible.map(() => ""), hiddenCount, stats };
+	}
 
 	const rendered: string[] = [];
-	for (const entry of visible) {
+	for (let index = 0; index < visible.length; index++) {
+		const entry = visible[index];
+
 		if (entry.kind === "hunk") {
-			const text = measure.truncateToWidth(expandTabs(entry.text, tabWidth), safeWidth);
-			rendered.push(theme.fg("accent", text));
+			rendered.push(theme.fg(colors.hunkFg ?? "accent", measure.truncateToWidth(expandTabs(entry.text, tabWidth), safeWidth)));
 			continue;
 		}
 		if (entry.kind === "meta") {
-			const text = measure.truncateToWidth(expandTabs(entry.text, tabWidth), safeWidth);
-			rendered.push(theme.fg("muted", text));
+			rendered.push(theme.fg(colors.metaFg ?? "muted", measure.truncateToWidth(expandTabs(entry.text, tabWidth), safeWidth)));
 			continue;
 		}
 		if (entry.kind === "ellipsis") {
@@ -284,36 +533,72 @@ export function renderDiffLines(
 			continue;
 		}
 
-		const num = entry.kind === "remove" ? entry.oldLine : entry.newLine ?? entry.oldLine;
-		const numStr = gutterW > 0 ? `${num !== undefined ? String(num).padStart(gutterW, " ") : " ".repeat(gutterW)} ` : "";
-		const sep = gutterW > 0 ? "│ " : "";
-		const sign = entry.kind === "add" ? "+ " : entry.kind === "remove" ? "- " : "  ";
-		const prefix = `${numStr}${sep}${sign}`;
-		const prefixW = measure.visibleWidth(prefix);
-		const codeBudget = Math.max(0, safeWidth - prefixW);
-		const rawCode = expandTabs(entry.text, tabWidth);
-		const clippedCode = codeBudget > 0 ? measure.truncateToWidth(rawCode, codeBudget) : "";
-		const usedW = prefixW + measure.visibleWidth(clippedCode);
-		const pad = usedW < safeWidth ? " ".repeat(safeWidth - usedW) : "";
+		const isAdd = entry.kind === "add";
+		const isRemove = entry.kind === "remove";
+		const rowFg = isAdd ? colors.addedFg ?? "toolDiffAdded" : isRemove ? colors.removedFg ?? "toolDiffRemoved" : colors.contextFg ?? "toolDiffContext";
+		const rowBg = rowBackgrounds
+			? isAdd
+				? colors.addedBg ?? "toolSuccessBg"
+				: isRemove
+					? colors.removedBg ?? "toolErrorBg"
+					: undefined
+			: undefined;
 
-		if (entry.kind === "add") {
-			const line =
-				paintRow(theme, `${numStr}${sep}`, "dim", "toolSuccessBg") +
-				paintRow(theme, sign, "toolDiffAdded", "toolSuccessBg", true) +
-				paintRow(theme, `${clippedCode}${pad}`, "text", "toolSuccessBg");
-			rendered.push(measure.truncateToWidth(line, safeWidth));
-		} else if (entry.kind === "remove") {
-			const line =
-				paintRow(theme, `${numStr}${sep}`, "dim", "toolErrorBg") +
-				paintRow(theme, sign, "toolDiffRemoved", "toolErrorBg", true) +
-				paintRow(theme, `${clippedCode}${pad}`, "text", "toolErrorBg");
-			rendered.push(measure.truncateToWidth(line, safeWidth));
+		const num = isRemove ? entry.oldLine : entry.newLine ?? entry.oldLine;
+		const numStr =
+			gutterW > 0
+				? `${num !== undefined ? String(num).padStart(gutterW, " ") : " ".repeat(gutterW)} `
+				: "";
+		let gutterText = "";
+		if (gutterStyle === "pipe" && gutterW > 0) gutterText = "│ ";
+		else if (gutterStyle === "bar") gutterText = isAdd || isRemove ? "▌ " : "│ ";
+		const sign = isAdd ? "+ " : isRemove ? "- " : "  ";
+
+		const prefixWidth = measure.visibleWidth(numStr) + measure.visibleWidth(gutterText) + measure.visibleWidth(sign);
+		const codeBudget = Math.max(0, safeWidth - prefixWidth);
+		const rawCode = expandTabs(entry.text, tabWidth);
+
+		let spans: InlineSpan[];
+		const partnerIndex = pairs.get(index);
+		if (inlineChanges && partnerIndex !== undefined) {
+			const partner = lines[partnerIndex];
+			const inline = isRemove
+				? computeInlineDiff(rawCode, expandTabs(partner.text, tabWidth)).oldSpans
+				: computeInlineDiff(expandTabs(partner.text, tabWidth), rawCode).newSpans;
+			spans = clipSpans(inline, codeBudget, measure);
 		} else {
-			const line =
-				theme.fg("dim", `${numStr}${sep}`) +
-				theme.fg("toolDiffContext", `${sign}${clippedCode}`);
-			rendered.push(measure.truncateToWidth(line, safeWidth));
+			spans = [{ text: measure.truncateToWidth(rawCode, codeBudget), changed: false }];
 		}
+
+		const codeWidth = spans.reduce((sum, span) => sum + measure.visibleWidth(span.text), 0);
+		const usedWidth = prefixWidth + codeWidth;
+		const padWidth = fullWidth ? Math.max(0, safeWidth - usedWidth) : 0;
+
+		const lineNumberFg = colors.lineNumberFg ?? "dim";
+		let row = paint(theme, numStr, lineNumberFg, rowBg, false);
+		if (gutterText) {
+			const gutterFg = gutterStyle === "bar" && (isAdd || isRemove) ? rowFg : lineNumberFg;
+			row += paint(theme, gutterText, gutterFg, rowBg, false);
+		}
+		row += paint(theme, sign, rowFg, rowBg, isAdd || isRemove);
+
+		for (const span of spans) {
+			if (span.changed) {
+				const emphasisFg = isAdd
+					? colors.inlineAddedFg ?? rowFg
+					: isRemove
+						? colors.inlineRemovedFg ?? rowFg
+						: rowFg;
+				const useBold = emphasis !== "none";
+				row += paint(theme, span.text, emphasisFg, rowBg, useBold);
+			} else {
+				row += paint(theme, span.text, isAdd || isRemove ? "text" : rowFg, rowBg, false);
+			}
+		}
+		if (padWidth > 0) {
+			row += paint(theme, " ".repeat(padWidth), "text", rowBg, false);
+		}
+		rendered.push(measure.truncateToWidth(row, safeWidth));
 	}
 
 	return { lines: rendered, hiddenCount, stats };
