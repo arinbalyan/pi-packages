@@ -234,7 +234,7 @@ export const DEFAULT_APPEARANCE_CONFIG: AppearanceConfig = {
 };
 
 export const DEFAULT_EDITOR_CONFIG: EditorChromeConfig = {
-	enabled: false,
+	enabled: true,
 	hideBuiltInWorking: true,
 	commandPalette: true,
 	showCost: true,
