@@ -19,7 +19,13 @@ All themes live in `themes/` and appear automatically in pi's `/settings` > **Th
 
 ## Install
 
-From GitHub (single-package branch of the monorepo):
+From npm:
+
+```sh
+pi install npm:@arinbalyan/pi-good-themes
+```
+
+The git branch install remains available:
 
 ```sh
 pi install git:github.com/arinbalyan/pi-packages@pkg-pi-good-themes
@@ -174,7 +180,7 @@ cd pi-good-themes
 node --test test/*.test.ts
 ```
 
-The package lives in `pi-good-themes/` inside the monorepo. `scripts/publish-package.sh pi-good-themes` publishes its contents to the `pkg-pi-good-themes` branch.
+The package lives in `pi-good-themes/` inside the monorepo. Publish it to npm with `cd pi-good-themes && npm publish`, or publish the git package branch with `scripts/publish-package.sh pi-good-themes`.
 
 ## Credits
 

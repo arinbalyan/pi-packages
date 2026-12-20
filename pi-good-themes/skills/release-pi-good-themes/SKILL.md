@@ -7,9 +7,9 @@ description: Use when preparing, committing, pushing, or publishing a new pi-goo
 
 ## Overview
 
-This package lives in the `pi-packages` monorepo and is published to its own git branch, not npm. Release only after the tests pass, the version and changelog are updated, and the single-package branch is pushed.
+This package lives in the `pi-packages` monorepo and is published to npm as `@arinbalyan/pi-good-themes`. Release only after the tests pass, the version and changelog are updated, and the package is committed.
 
-Repository: `arinbalyan/pi-packages`. Branch: `pkg-pi-good-themes`. Install ref: `pi install git:github.com/arinbalyan/pi-packages@pkg-pi-good-themes`.
+Repository: `arinbalyan/pi-packages`. npm package: `@arinbalyan/pi-good-themes`. Install ref: `pi install npm:@arinbalyan/pi-good-themes`. A legacy git branch `pkg-pi-good-themes` can also be published.
 
 ## Release flow
 
@@ -25,13 +25,14 @@ git log --oneline -5
 - `pi-good-themes/package.json`
 - `pi-good-themes/CHANGELOG.md`
 
-3. Verify behavior:
+3. Verify behavior and tarball contents:
 
 ```bash
 node --test pi-good-themes/test/*.test.ts
+(cd pi-good-themes && npm pack --dry-run)
 ```
 
-Confirm every test file passes before publishing.
+Confirm every test file passes and only intended files are packed before publishing.
 
 4. Commit all intended changes (never `.orca-refs/`):
 
@@ -46,26 +47,28 @@ git commit -m "release(pi-good-themes): <version>"
 git push origin HEAD
 ```
 
-6. Publish the package branch:
+6. Publish to npm:
 
 ```bash
-scripts/publish-package.sh pi-good-themes
+(cd pi-good-themes && npm publish)
 ```
 
-The script refuses to run if `pi-good-themes/` has uncommitted changes, then force-pushes the package contents to `pkg-pi-good-themes`.
+`publishConfig.access` is `public` in `package.json`, so scoped `@arinbalyan/pi-good-themes` publishes publicly.
 
-7. Verify the install ref resolves:
+7. Verify the npm version resolves:
 
 ```bash
-git ls-remote origin pkg-pi-good-themes
+npm view @arinbalyan/pi-good-themes version
 ```
+
+For the legacy git branch install, also run `scripts/publish-package.sh pi-good-themes` and verify with `git ls-remote origin pkg-pi-good-themes`.
 
 ## Common mistakes
 
 | Mistake | Prevention |
 | --- | --- |
-| Uncommitted changes | `publish-package.sh` aborts; commit first. |
-| Stale branch | The script force-pushes from `git subtree split`; re-run after committing. |
+| Uncommitted changes | Commit first; npm also packs working-tree files. |
+| Stale package | Bump the npm version and publish again; npm rejects duplicate versions. |
 | Shipping reference files | `.orca-refs/` is gitignored and reference-only; never `git add` it. |
 | Forgotten changelog | Update `CHANGELOG.md` in the same commit as the version bump. |
 | Failing tests | Run the full `node --test pi-good-themes/test/*.test.ts` first. |

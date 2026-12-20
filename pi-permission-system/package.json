@@ -1,9 +1,28 @@
 {
-	"name": "pi-permission-system",
+	"name": "@arinbalyan/pi-permission-system",
 	"version": "0.1.0",
 	"description": "Codex-inspired permission modes for the pi coding agent: full access, ask every time, and auto-review using pi's own models.",
 	"license": "MIT",
 	"type": "module",
+	"publishConfig": {
+		"access": "public"
+	},
+	"files": [
+		"extensions",
+		"src",
+		"README.md",
+		"LICENSE",
+		"config.example.json"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/arinbalyan/pi-packages.git",
+		"directory": "pi-permission-system"
+	},
+	"homepage": "https://github.com/arinbalyan/pi-packages/tree/main/pi-permission-system",
+	"bugs": {
+		"url": "https://github.com/arinbalyan/pi-packages/issues"
+	},
 	"keywords": [
 		"pi-package",
 		"pi",

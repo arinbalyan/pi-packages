@@ -16,7 +16,7 @@ Goal: make the package load once, avoid renderer conflicts, and set the intended
 Install the package:
 
 ```bash
-pi install git:github.com/arinbalyan/pi-packages@pkg-pi-good-themes
+pi install npm:@arinbalyan/pi-good-themes
 ```
 
 Set the theme in `~/.pi/agent/settings.json`:
@@ -54,7 +54,7 @@ pi remove <package>
 ## Update
 
 ```bash
-pi update git:github.com/arinbalyan/pi-packages@pkg-pi-good-themes
+pi update npm:@arinbalyan/pi-good-themes
 ```
 
 ## Verify

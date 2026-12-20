@@ -1,9 +1,31 @@
 {
-	"name": "pi-good-themes",
+	"name": "@arinbalyan/pi-good-themes",
 	"version": "0.2.3",
 	"description": "Curated dark and light themes, auto appearance switching, editor chrome, command palette, compact tool rendering, a configurable footer, and pristine inline diffs for the pi coding agent.",
 	"license": "MIT",
 	"type": "module",
+	"publishConfig": {
+		"access": "public"
+	},
+	"files": [
+		"extensions",
+		"skills",
+		"themes",
+		"src",
+		"README.md",
+		"CHANGELOG.md",
+		"LICENSE",
+		"NOTICE"
+	],
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/arinbalyan/pi-packages.git",
+		"directory": "pi-good-themes"
+	},
+	"homepage": "https://github.com/arinbalyan/pi-packages/tree/main/pi-good-themes",
+	"bugs": {
+		"url": "https://github.com/arinbalyan/pi-packages/issues"
+	},
 	"keywords": [
 		"pi-package",
 		"pi",
