@@ -5,6 +5,7 @@ import {
 	buildEditResultLines,
 	buildWriteResultLines,
 	createLineComponent,
+	renderBashCall,
 	renderEditCall,
 	renderGrepCall,
 	renderLsCall,
@@ -237,3 +238,24 @@ test("rendered rows keep ANSI intact and never exceed the width", () => {
 	}
 });
 
+
+test("bash call header flattens multiline heredoc commands onto one line", () => {
+	const component = renderBashCall(
+		{ command: "cd /repo && python3 - <<'PY'\np=Path('src/a.ts')\nprint(p)\nPY" },
+		PLAIN_THEME,
+		{
+			args: {},
+			state: {},
+			executionStarted: false,
+			isPartial: false,
+			isError: false,
+			invalidate() {},
+		} as never,
+	);
+	const lines = component.render(80);
+	assert.equal(lines.length, 1);
+	assert.ok(!lines[0].includes("\n"));
+	assert.match(lines[0], /python3 - <<'PY'/);
+	assert.match(lines[0], /\+3 lines/);
+	assert.doesNotMatch(lines[0], /p=Path/);
+});

@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.2.3] - 2026-12-20
+
+### Changed
+- The two-line footer is now hidden by default (`footer.enabled: false`); its session info is rendered on the rounded editor border instead.
+
+### Fixed
+- Editor border top/bottom corners now show the footer info: cwd/branch/diff and cost/model/thinking/context on top, working status plus tokens/cache/context/compaction on the bottom.
+- Bash tool headers flatten multiline commands to one line (`first line … (+N lines)`), fixing the leaked `p=Pa` fragment and truncated green header background.
+
 ## [0.2.2] - 2026-12-20
 
 ### Fixed

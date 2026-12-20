@@ -61,11 +61,11 @@ PI_GOOD_THEMES_APPEARANCE=light pi
 
 ### Editor chrome
 
-Enabled by default: a rounded editor border with the session cost top-left, `model · thinking · context%` top-right, the live working status plus `cwd (branch)` on the bottom border, and the `/` command palette. The working status moves through Waiting, Thinking, Streaming, and Using tools as the agent runs. Set `editor.enabled` to `false` for pi's plain built-in prompt.
+Enabled by default: a rounded editor border and the `/` command palette. The border carries the session info: on top, `cwd (branch)` with diff stats on the left and `(provider) model • thinking` with cost on the right; on the bottom, the live working status with tokens/cache/cost on the left and the context bar, context usage, and compaction mode on the right. The working status moves through Waiting, Thinking, Streaming, and Using tools as the agent runs. Set `editor.enabled` to `false` for pi's plain built-in prompt.
 
 ### Configurable footer
 
-The footer stays enabled by default and is fully configurable (see below). Default two-line layout:
+The separate footer lines are hidden by default (`footer.enabled: false`) because the same info lives on the editor border. Set `footer.enabled` to `true` to show the classic two-line block again; it is fully configurable (see below):
 
 - **Line 1:** home-abbreviated project path, git branch, live working-tree diff stats, and right-aligned `(provider) model • thinking`.
 - **Line 2:** input/output tokens (`↑`/`↓`), cache read (`R`), cache hit rate (`CH%`), cost (`$`), a context bar, used/total context, and the compaction mode.
@@ -75,7 +75,7 @@ The footer stays enabled by default and is fully configurable (see below). Defau
 
 Compact, self-authored renderers for the built-in `read`, `grep`, `find`, `ls`, `bash`, `edit`, and `write` tools (MCP tools keep pi's defaults):
 
-- Headers such as `read path:1-15`, `grep /pattern/ in dir`, `$ command`, `edit path (2 edits)`, `write path (1.2KB)`.
+- Headers such as `read path:1-15`, `grep /pattern/ in dir`, `$ command`, `edit path (2 edits)`, `write path (1.2KB)`. Multiline bash commands collapse to the first line plus `… (+N lines)` so headers stay single-line and full-width tinted.
 - Collapsed output previews (8 lines by default, 10 for bash) with a `… (N more lines, ctrl+o to expand)` hint, and per-tool truncation notices that match pi's wording.
 - A live braille spinner and elapsed time for running bash commands.
 - `edit`/`write` route through the inline diff engine described below.
@@ -101,7 +101,7 @@ Complete example:
 	"userMessage": { "enabled": true, "thinkingColorSync": true },
 	"tools": { "enabled": true, "previewLines": 8, "bashPreviewLines": 10, "expandedPreviewMaxLines": 4000 },
 	"footer": {
-		"enabled": true,
+		"enabled": false,
 		"layout": "full",
 		"separator": " ",
 		"statusSeparator": "  │  ",
@@ -143,7 +143,7 @@ Complete example:
 | | `previewLines` | `8` | Collapsed preview lines |
 | | `bashPreviewLines` | `10` | Collapsed bash preview lines |
 | | `expandedPreviewMaxLines` | `4000` | Expanded cap, `0` shows all |
-| `footer` | `enabled` | `true` | Hide the whole footer with `false` |
+| `footer` | `enabled` | `false` | Show the classic two-line footer block instead of keeping it hidden |
 | | `layout` | `full` | `full`, `compact`, or `minimal` |
 | | `lines` | preset | Explicit lines, each an array of segment ids |
 | | `show` | all true except `statuses` | Per-segment toggles |

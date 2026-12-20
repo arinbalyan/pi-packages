@@ -313,7 +313,17 @@ function buildBashCallText(
 	spinnerFrame: string | undefined,
 	elapsedMs: number | undefined,
 ): string {
-	const safeCommand = command.trim().length > 0 ? command : "...";
+	const trimmed = command.trim();
+	const lines = trimmed ? trimmed.split(/\r?\n/) : [];
+	const firstLine = lines[0]?.trim() ?? "";
+	const extraLines = Math.max(0, lines.length - 1);
+	// A tool header must be one physical line; embedded newlines corrupt the
+	// TUI layout and leave orphaned fragments above the prompt.
+	const safeCommand = !firstLine
+		? "..."
+		: extraLines > 0
+			? `${firstLine} … (+${extraLines} line${extraLines === 1 ? "" : "s"})`
+			: firstLine;
 	const spinnerPrefix = spinnerFrame ? theme.fg("warning", `${spinnerFrame} `) : "";
 	const timeoutSuffix = typeof timeout === "number" ? theme.fg("muted", ` (timeout ${timeout}s)`) : "";
 	const elapsedSuffix =
