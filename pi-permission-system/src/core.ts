@@ -8,9 +8,16 @@ export interface AutoReviewConfig {
 	timeoutMs?: number;
 }
 
+export interface AutopilotConfig {
+	enabled?: boolean;
+	maxContinues?: number;
+	stayInAutopilot?: boolean;
+}
+
 export interface PermissionConfig {
 	mode?: PermissionMode;
 	autoReview?: AutoReviewConfig;
+	autopilot?: AutopilotConfig;
 }
 
 export interface LoadedConfig {
@@ -24,6 +31,20 @@ export interface ReviewResult {
 }
 
 export const DEFAULT_TIMEOUT_MS = 60_000;
+export const DEFAULT_AUTOPILOT_MAX_CONTINUES = 10;
+export const MIN_AUTOPILOT_MAX_CONTINUES = 1;
+export const MAX_AUTOPILOT_MAX_CONTINUES = 100;
+export const AUTOPILOT_DONE_MARKER = "[AUTOPILOT_DONE]";
+export const AUTOPILOT_BLOCKED_MARKER = "[AUTOPILOT_BLOCKED]";
+export const PERMISSION_STATE_CUSTOM_TYPE = "permission-system";
+
+export type AutopilotMarker = "done" | "blocked";
+export type AutopilotStopReason = "done" | "blocked" | "limit" | "incomplete";
+
+export type AutopilotBoundaryAction =
+	| { action: "ignore" }
+	| { action: "continue"; continues: number }
+	| { action: "stop"; reason: AutopilotStopReason };
 
 export const MODE_LABELS: Record<PermissionMode, string> = {
 	full: "Full access",
@@ -111,7 +132,38 @@ export function parseConfig(raw: unknown, source = "config"): LoadedConfig {
 		}
 	}
 
+	if (raw.autopilot !== undefined) {
+		if (!isRecord(raw.autopilot)) {
+			warnings.push(`${source}: "autopilot" must be an object`);
+		} else {
+			const autopilot: AutopilotConfig = {};
+			const ap = raw.autopilot;
+
+			if (ap.enabled !== undefined) {
+				if (typeof ap.enabled === "boolean") autopilot.enabled = ap.enabled;
+				else warnings.push(`${source}: "autopilot.enabled" must be a boolean`);
+			}
+			if (ap.maxContinues !== undefined) {
+				const n = parseAutopilotMaxContinues(ap.maxContinues);
+				if (n !== undefined) autopilot.maxContinues = n;
+				else warnings.push(`${source}: "autopilot.maxContinues" must be an integer between 1 and 100`);
+			}
+			if (ap.stayInAutopilot !== undefined) {
+				if (typeof ap.stayInAutopilot === "boolean") autopilot.stayInAutopilot = ap.stayInAutopilot;
+				else warnings.push(`${source}: "autopilot.stayInAutopilot" must be a boolean`);
+			}
+
+			if (Object.keys(autopilot).length > 0) config.autopilot = autopilot;
+		}
+	}
+
 	return { config, warnings };
+}
+
+export function parseAutopilotMaxContinues(value: unknown): number | undefined {
+	const n = typeof value === "number" ? value : typeof value === "string" && value.trim() ? Number(value) : Number.NaN;
+	if (!Number.isInteger(n) || n < MIN_AUTOPILOT_MAX_CONTINUES || n > MAX_AUTOPILOT_MAX_CONTINUES) return undefined;
+	return n;
 }
 
 export function mergeConfigs(globalConfig: PermissionConfig, projectConfig: PermissionConfig): PermissionConfig {
@@ -121,6 +173,9 @@ export function mergeConfigs(globalConfig: PermissionConfig, projectConfig: Perm
 
 	const autoReview = { ...(globalConfig.autoReview ?? {}), ...(projectConfig.autoReview ?? {}) };
 	if (Object.keys(autoReview).length > 0) merged.autoReview = autoReview;
+
+	const autopilot = { ...(globalConfig.autopilot ?? {}), ...(projectConfig.autopilot ?? {}) };
+	if (Object.keys(autopilot).length > 0) merged.autopilot = autopilot;
 	return merged;
 }
 
@@ -199,6 +254,98 @@ function extractTextFromBlocks(content: unknown): string {
 export function extractResponseText(response: unknown): string {
 	if (!isRecord(response)) return "";
 	return extractTextFromBlocks(response.content).trim();
+}
+
+function stripAutopilotText(text: string): { text: string; marker?: AutopilotMarker } {
+	let marker: AutopilotMarker | undefined;
+	const cleaned = text.replace(/\[AUTOPILOT_(DONE|BLOCKED)\]/gi, (_match, kind: string) => {
+		if (kind.toLowerCase() === "blocked") marker = "blocked";
+		else if (!marker) marker = "done";
+		return "";
+	});
+	if (!marker) return { text };
+	return { text: cleaned.replace(/[ \t]+$/gm, "").replace(/\n{3,}/g, "\n\n").trim(), marker };
+}
+
+export function stripAutopilotMarkers(content: unknown): { content: unknown; marker?: AutopilotMarker } {
+	if (typeof content === "string") {
+		const result = stripAutopilotText(content);
+		return { content: result.text, marker: result.marker };
+	}
+	if (!Array.isArray(content)) return { content };
+
+	let marker: AutopilotMarker | undefined;
+	let changed = false;
+	const next: unknown[] = [];
+	for (const block of content) {
+		if (!isRecord(block) || block.type !== "text" || typeof block.text !== "string") {
+			next.push(block);
+			continue;
+		}
+		const result = stripAutopilotText(block.text);
+		if (!result.marker) {
+			next.push(block);
+			continue;
+		}
+		changed = true;
+		if (result.marker === "blocked" || !marker) marker = result.marker;
+		next.push({ ...block, text: result.text });
+	}
+	return { content: changed ? next : content, marker };
+}
+
+export function buildAutopilotStartContext(maxContinues: number): string {
+	return [
+		"[AUTOPILOT ACTIVE]",
+		`Autopilot is enabled for this task (up to ${maxContinues} automatic continuations).`,
+		"Work autonomously: inspect, edit, run checks, and iterate until the requested outcome is complete and verified.",
+		"Do not stop to ask for confirmation for steps you can safely perform. Make reasonable decisions from the request and repository.",
+		"If an action is blocked or you are genuinely stuck on a decision only the user can make, stop and report the blocker clearly.",
+		`End your final reply with ${AUTOPILOT_DONE_MARKER} when the task is complete, or ${AUTOPILOT_BLOCKED_MARKER} if genuinely blocked. Put the marker at the very end.`,
+	].join("\n");
+}
+
+export function buildAutopilotContinueContext(next: number, maxContinues: number): string {
+	return [
+		`[AUTOPILOT CONTINUATION ${next}/${maxContinues}]`,
+		"The task is not marked complete yet. Review what is still missing, continue working autonomously, and verify the result.",
+		"Do not repeat completed work or ask for confirmation unless genuinely blocked.",
+		`End with ${AUTOPILOT_DONE_MARKER} when complete, or ${AUTOPILOT_BLOCKED_MARKER} if blocked.`,
+	].join("\n");
+}
+
+export function decideAutopilotBoundary(args: {
+	enabled: boolean;
+	objective: boolean;
+	outcome: string;
+	marker?: AutopilotMarker;
+	continues: number;
+	maxContinues: number;
+}): AutopilotBoundaryAction {
+	if (!args.enabled || !args.objective) return { action: "ignore" };
+	if (args.outcome !== "completed") return { action: "stop", reason: "incomplete" };
+	if (args.marker === "blocked") return { action: "stop", reason: "blocked" };
+	if (args.marker === "done") return { action: "stop", reason: "done" };
+	if (args.continues >= args.maxContinues) return { action: "stop", reason: "limit" };
+	return { action: "continue", continues: args.continues + 1 };
+}
+
+export interface PersistedPermissionState {
+	mode?: PermissionMode;
+	autopilot?: boolean;
+}
+
+export function readPersistedState(entries: unknown): PersistedPermissionState {
+	const state: PersistedPermissionState = {};
+	if (!Array.isArray(entries)) return state;
+	for (const entry of entries) {
+		if (!isRecord(entry) || entry.type !== "custom" || entry.customType !== PERMISSION_STATE_CUSTOM_TYPE) continue;
+		if (!isRecord(entry.data)) continue;
+		const mode = normalizeMode(entry.data.mode);
+		if (mode) state.mode = mode;
+		if (typeof entry.data.autopilot === "boolean") state.autopilot = entry.data.autopilot;
+	}
+	return state;
 }
 
 export function parseReviewResponse(text: string): ReviewResult | null {

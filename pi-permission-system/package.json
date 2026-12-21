@@ -1,7 +1,7 @@
 {
 	"name": "@arinbalyan/pi-permission-system",
-	"version": "0.1.0",
-	"description": "Codex-inspired permission modes for the pi coding agent: full access, ask every time, and auto-review using pi's own models.",
+	"version": "0.2.0",
+	"description": "Permission modes and Autopilot for the pi coding agent: full access, ask every time, auto-review, and autonomous task continuation.",
 	"license": "MIT",
 	"type": "module",
 	"publishConfig": {
@@ -28,7 +28,8 @@
 		"pi",
 		"permissions",
 		"security",
-		"auto-review"
+		"auto-review",
+		"autopilot"
 	],
 	"pi": {
 		"extensions": [
