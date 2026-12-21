@@ -1,15 +1,23 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+	AUTOPILOT_BLOCKED_MARKER,
+	AUTOPILOT_DONE_MARKER,
+	buildAutopilotContinueContext,
+	buildAutopilotStartContext,
 	buildReviewUserPrompt,
+	decideAutopilotBoundary,
 	extractConversationContext,
 	extractResponseText,
 	formatToolInput,
 	mergeConfigs,
 	normalizeMode,
+	parseAutopilotMaxContinues,
 	parseConfig,
 	parseReviewResponse,
+	readPersistedState,
 	REVIEW_SYSTEM_PROMPT,
+	stripAutopilotMarkers,
 } from "../src/core.ts";
 
 test("normalizeMode accepts aliases and rejects junk", () => {
@@ -144,4 +152,97 @@ test("extractConversationContext includes compaction summary", () => {
 	const context = extractConversationContext([{ type: "compaction", summary: "Earlier work summary" }]);
 	assert.match(context, /Conversation summary/);
 	assert.match(context, /Earlier work summary/);
+});
+
+
+test("parseConfig validates autopilot fields", () => {
+	const { config, warnings } = parseConfig({
+		autopilot: { enabled: true, maxContinues: 5, stayInAutopilot: false },
+	});
+	assert.deepEqual(warnings, []);
+	assert.deepEqual(config.autopilot, { enabled: true, maxContinues: 5, stayInAutopilot: false });
+
+	const invalid = parseConfig({ autopilot: { enabled: "yes", maxContinues: 0, stayInAutopilot: 1 } }, "test.json");
+	assert.equal(invalid.config.autopilot, undefined);
+	assert.equal(invalid.warnings.length, 3);
+
+	const badObject = parseConfig({ autopilot: [] });
+	assert.equal(badObject.warnings.length, 1);
+});
+
+test("mergeConfigs merges autopilot settings independently", () => {
+	const merged = mergeConfigs(
+		{ autopilot: { enabled: true, maxContinues: 4, stayInAutopilot: false } },
+		{ autopilot: { maxContinues: 8 } },
+	);
+	assert.deepEqual(merged.autopilot, { enabled: true, maxContinues: 8, stayInAutopilot: false });
+});
+
+test("parseAutopilotMaxContinues accepts integers 1-100", () => {
+	assert.equal(parseAutopilotMaxContinues("10"), 10);
+	assert.equal(parseAutopilotMaxContinues(1), 1);
+	assert.equal(parseAutopilotMaxContinues(100), 100);
+	assert.equal(parseAutopilotMaxContinues(0), undefined);
+	assert.equal(parseAutopilotMaxContinues(101), undefined);
+	assert.equal(parseAutopilotMaxContinues("1.5"), undefined);
+	assert.equal(parseAutopilotMaxContinues(""), undefined);
+});
+
+test("stripAutopilotMarkers removes markers from text and blocks", () => {
+	const single = stripAutopilotMarkers(`Done.\n\n${AUTOPILOT_DONE_MARKER}`);
+	assert.equal(single.marker, "done");
+	assert.equal(single.content, "Done.");
+
+	const array = stripAutopilotMarkers([
+		{ type: "thinking", thinking: AUTOPILOT_DONE_MARKER },
+		{ type: "text", text: `Blocked on credentials.\n${AUTOPILOT_BLOCKED_MARKER}` },
+	]);
+	assert.equal(array.marker, "blocked");
+	assert.deepEqual(array.content, [
+		{ type: "thinking", thinking: AUTOPILOT_DONE_MARKER },
+		{ type: "text", text: "Blocked on credentials." },
+	]);
+
+	const plain = stripAutopilotMarkers([{ type: "text", text: "Working on it" }]);
+	assert.equal(plain.marker, undefined);
+	assert.deepEqual(plain.content, [{ type: "text", text: "Working on it" }]);
+
+	const both = stripAutopilotMarkers(`${AUTOPILOT_BLOCKED_MARKER} ${AUTOPILOT_DONE_MARKER}`);
+	assert.equal(both.marker, "blocked");
+});
+
+test("autopilot context prompts include markers and runtime limits", () => {
+	const start = buildAutopilotStartContext(7);
+	const cont = buildAutopilotContinueContext(2, 7);
+	assert.match(start, /AUTOPILOT_DONE/);
+	assert.match(cont, /2\/7/);
+});
+
+test("decideAutopilotBoundary stops on markers, limits, and non-completed outcomes", () => {
+	const base = { enabled: true, objective: true, outcome: "completed", continues: 0, maxContinues: 2 };
+	assert.deepEqual(decideAutopilotBoundary({ ...base, enabled: false }), { action: "ignore" });
+	assert.deepEqual(decideAutopilotBoundary({ ...base, objective: false }), { action: "ignore" });
+	assert.deepEqual(decideAutopilotBoundary({ ...base, outcome: "error", marker: "done" }), {
+		action: "stop",
+		reason: "incomplete",
+	});
+	assert.deepEqual(decideAutopilotBoundary({ ...base, marker: "blocked" }), {
+		action: "stop",
+		reason: "blocked",
+	});
+	assert.deepEqual(decideAutopilotBoundary({ ...base, marker: "done" }), { action: "stop", reason: "done" });
+	assert.deepEqual(decideAutopilotBoundary({ ...base, continues: 1 }), { action: "continue", continues: 2 });
+	assert.deepEqual(decideAutopilotBoundary({ ...base, continues: 2 }), { action: "stop", reason: "limit" });
+});
+
+test("readPersistedState restores latest mode and autopilot independently", () => {
+	const state = readPersistedState([
+		{ type: "custom", customType: "permission-system", data: { mode: "full" } },
+		{ type: "custom", customType: "other", data: { mode: "ask", autopilot: false } },
+		{ type: "custom", customType: "permission-system", data: { autopilot: true } },
+		{ type: "custom", customType: "permission-system", data: { mode: "ask", autopilot: false } },
+		{ type: "custom", customType: "permission-system", data: { mode: "invalid" } },
+	]);
+	assert.deepEqual(state, { mode: "ask", autopilot: false });
+	assert.deepEqual(readPersistedState(null), {});
 });
